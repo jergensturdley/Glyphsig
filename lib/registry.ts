@@ -1,4 +1,4 @@
-// Persistent registry backend for SuperFile clone.
+// Persistent registry backend for Sealpost.
 // SQLite-backed: names (holds/grants), custom extensions (unique ownership),
 // and Ed25519 keypairs per name for file signatures.
 import Database from "better-sqlite3";
@@ -10,8 +10,6 @@ export const NAME_RE = /^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])?$/;
 export const EXT_RE = /^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$/;
 export const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 export const MAX_EXTENSIONS = 10;
-export const EXTENSION_PRICE = 100;
-export const BUSINESS_PRICE = 100;
 
 export type NameClass = "individual" | "business" | "institution";
 export type HoldStatus = "held" | "granted" | "released";
@@ -36,8 +34,7 @@ export interface RegistryExtension {
 }
 
 const DB_PATH =
-  process.env.SUPERFILE_DB ??
-  path.join(process.cwd(), "data", "registry.db");
+  process.env.SEALPOST_DB ?? path.join(process.cwd(), "data", "registry.db");
 
 let db: Database.Database | null = null;
 
@@ -70,7 +67,7 @@ export function getDb(): Database.Database {
 }
 
 export function mintHoldId(): string {
-  return `SF02-${Date.now().toString(36).toUpperCase()}-${crypto
+  return `SP-${Date.now().toString(36).toUpperCase()}-${crypto
     .randomBytes(3)
     .toString("hex")
     .toUpperCase()}`;
@@ -138,7 +135,6 @@ export interface ReserveResult {
   holdId?: string;
   name?: string;
   grantedExtensions?: string[];
-  total?: number;
   /** Shown exactly once at hold time; store it — it signs your files. */
   privateKeyB64?: string;
 }
@@ -181,19 +177,15 @@ export function reserve(input: ReserveInput): ReserveResult {
     ).run(name, input.klass, input.email, input.companySize ?? null, holdId, now, publicKey);
 
     const insExt = d.prepare(
-      "INSERT INTO extensions (ext, owner, price, created_at) VALUES (?, ?, ?, ?)",
+      "INSERT INTO extensions (ext, owner, price, created_at) VALUES (?, ?, 0, ?)",
     );
-    for (const e of exts) insExt.run(e, name, EXTENSION_PRICE, now);
+    for (const e of exts) insExt.run(e, name, now);
 
-    const total =
-      (input.klass === "business" ? BUSINESS_PRICE : 0) +
-      exts.length * EXTENSION_PRICE;
     return {
       ok: true,
       holdId,
       name,
       grantedExtensions: exts,
-      total,
       privateKeyB64: privateKey,
     };
   });
@@ -244,7 +236,7 @@ export interface SignatureRecord {
 
 /**
  * Canonical payload: header line + file bytes.
- * header = "superfile/v1\n<signer>\n[.<extension>]\n<sha256-of-file-hex>\n"
+ * header = "sealpost/v1\n<signer>\n[.<extension>]\n<sha256-of-file-hex>\n"
  */
 export function buildPayload(
   signer: string,
@@ -252,7 +244,7 @@ export function buildPayload(
   extension?: string,
 ): Buffer {
   const digest = crypto.createHash("sha256").update(fileBytes).digest("hex");
-  const header = `superfile/v1\n${signer}\n${extension ? `.${extension}` : ""}\n${digest}\n`;
+  const header = `sealpost/v1\n${signer}\n${extension ? `.${extension}` : ""}\n${digest}\n`;
   return Buffer.concat([Buffer.from(header), fileBytes]);
 }
 

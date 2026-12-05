@@ -1,62 +1,58 @@
-# superfile-clone
+# Sealpost
 
-A clone of [superfile.com](https://superfile.com) — the "Secure File Sharing and
-Unsharing" waitlist/registry site. Not to be confused with yorukot/superfile,
-the terminal file manager.
+Name registry and Ed25519 file signing. Apache-2.0.
 
-Built with Next.js (App Router) + TypeScript + Tailwind v4.
+Sign up places a hold on a @name (letters, numbers, hyphens, 3–30 chars),
+mints an Ed25519 keypair whose private key is shown once, and records
+optional custom file extensions you can sign files with. One owner per
+extension.
 
-## What's cloned
+## Stack
 
-- Landing page: hero ("Trust. Control. Simplicity."), feature grid
-  (key-separated encryption, tracking, revocation, name-bound files),
-  $0-verification callout
-- SuperFile Registry reservation flow (client component):
-  - live `@name` availability check with debounce
-  - name classes: Individual (free), Business ($100, trademark examination,
-    company-size question), Institution (.gov/.mil email)
-  - custom file extensions ($100 each, up to 10) with add/remove chips
-  - running total, email capture, 18+/terms consent, hold confirmation
-- Partner sections: Marquee Partner and Distributor
-- Support page with AI-specialist disclosure and phone number
-- Learn page (FAQ)
-- API stubs (no database yet):
-  - `GET /api/check?name=` — deterministic pseudo-availability check
-  - `POST /api/reserve` — validates payload, mints a hold id, logs JSON
+- Next.js 16 (App Router), React 19, TypeScript, Tailwind v4
+- SQLite via better-sqlite3 (`data/registry.db`, gitignored; relocate with `SEALPOST_DB`)
+- Ed25519 from node crypto — no third-party services, no analytics, no tracking
 
 ## Run
 
 ```bash
 npm install
-npm run dev        # http://localhost:3000
+npm run dev     # http://localhost:3000
 npm run build && npm start
 ```
 
-## Backend registry (live, not stubbed)
+## API
 
-SQLite-backed (`data/registry.db`, gitignored; `SUPERFILE_DB` env to relocate):
+- `GET /api/check?name=<name>` — availability
+- `POST /api/reserve` — `{ name, email, extensions[] }` → `{ holdId, privateKeyB64 }` (key shown once)
+- `GET /api/registry` / `GET /api/registry?name=<name>` — summary stats / single entry with public key and owned extensions
+- `GET /api/extensions?ext=<ext>` — extension ownership; POST checks claimability
+- `POST /api/sign` — `{ name, privateKeyB64, content | contentB64, extension? }` → signature record
+- `PUT /api/sign` — verify: `{ signer, content | contentB64, signatureB64, extension? }`
 
-- `GET /api/check?name=` — real availability against the registry
-- `POST /api/reserve` — atomic transaction: name hold + extension claims.
-  Enforces class rules (institution needs .gov/.mil email, business needs
-  company size + $100), max 10 extensions, $100 each, globally unique.
-  Returns the name's Ed25519 private key exactly once.
-- `GET /api/registry[?name=]` — summary stats or per-name lookup
-  (class, hold status, public key, owned extensions)
-- `GET /api/extensions?ext=` / `POST /api/extensions` — ownership lookup
-  and claimability check
-- `POST /api/sign` — signs file content (text or base64) with the name's
-  registry key; rejects keys that don't match the registry entry.
-  Canonical payload: `superfile/v1\n@name\n[.ext]\n<sha256>\n` + bytes.
-- `PUT /api/sign` — verifies a signature against the registry public key.
-  Fails for ungranted holds, unknown signers, tampered content, and
-  extension-binding mismatches.
-- `grant()` / `release()` exist in `lib/registry.ts` for the verification
-  flow (hold -> granted); no HTTP endpoint yet by design.
+## Signature format
 
-## Not cloned (yet)
+Canonical payload, then Ed25519 sign:
 
-- Card verification checkout (the "never charged" flow)
-- AI chat specialist widget
-- The wider SuperFile brand family pages
-- HTTP endpoints for grant/release and key rotation
+```
+sealpost/v1
+<name>
+[.<extension>]
+<sha256-of-file-hex>
+<file bytes>
+```
+
+Verification needs only the signer's public key from the registry. The
+signature binds the name, the extension (if any), and the exact file bytes;
+any change invalidates it.
+
+## Storage
+
+SQLite, single file. Tables: `names` (hold status, email, class, public key),
+`extensions` (unique owner per extension), `keypairs`. A hold is not a grant
+of ownership. `grant()` / `release()` exist in `lib/registry.ts` for the
+verification flow (hold → granted); no HTTP endpoint yet.
+
+## License
+
+Apache-2.0. See LICENSE.

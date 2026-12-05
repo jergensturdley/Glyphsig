@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getExtension, getName, EXTENSION_PRICE } from "@/lib/registry";
+import { getExtension, getName } from "@/lib/registry";
 
 /**
  * GET /api/extensions?ext=report
@@ -14,7 +14,7 @@ export async function GET(req: NextRequest) {
   if (!ext) return NextResponse.json({ error: "missing ext" }, { status: 400 });
   const entry = getExtension(ext);
   if (!entry) {
-    return NextResponse.json({ ext, available: true, price: EXTENSION_PRICE });
+    return NextResponse.json({ ext, available: true });
   }
   return NextResponse.json({
     ext,
@@ -56,7 +56,6 @@ export async function POST(req: NextRequest) {
     claimable: true,
     ext,
     owner: `@${owner}`,
-    price: EXTENSION_PRICE,
     note: "Submit with /api/reserve to claim atomically.",
   });
 }

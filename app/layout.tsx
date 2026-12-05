@@ -13,13 +13,13 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-const YEAR = 2026;
-
 export const metadata: Metadata = {
-  title: "SuperFile — Secure File Sharing and Unsharing",
+  title: "Sealpost — signed file registry",
   description:
-    "Reserve your @name and turn any file into a SuperFile — sealed with key-separated encryption, tracked, and revocable. Join the early-access waitlist.",
+    "Reserve a @name, sign files with Ed25519 keys bound to it, and publish ownership in an open registry. Self-hostable, Apache-2.0.",
 };
+
+const YEAR = 2026;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
@@ -31,26 +31,20 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <header className="hairline sticky top-0 z-40 bg-[var(--bg)]/90 backdrop-blur">
           <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
             <Link href="/" className="font-display text-xl font-bold">
-              SuperFile
-              <span className="ml-1 align-super text-[10px] font-normal text-[var(--ink-muted)]">
-                registry
-              </span>
+              Sealpost
             </Link>
             <nav className="hidden items-center gap-6 text-sm md:flex">
-              <Link href="/learn" className="hover:text-[var(--accent)]">
-                Learn
+              <Link href="/docs" className="hover:text-[var(--accent)]">
+                Docs
               </Link>
-              <Link href="/#reserve" className="hover:text-[var(--accent)]">
-                Waitlist
-              </Link>
-              <Link href="/support" className="hover:text-[var(--accent)]">
-                Support
+              <Link href="/registry" className="hover:text-[var(--accent)]">
+                Registry
               </Link>
               <Link
-                href="/#reserve"
+                href="/#signup"
                 className="border border-[var(--ink)] px-3 py-1.5 text-xs uppercase tracking-widest hover:bg-[var(--ink)] hover:text-[var(--bg)]"
               >
-                Sign in
+                Sign up
               </Link>
             </nav>
           </div>
@@ -59,49 +53,45 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <footer className="hairline mt-24">
           <div className="mx-auto grid max-w-6xl gap-8 px-6 py-12 md:grid-cols-3">
             <div>
-              <p className="font-display text-lg font-bold">SuperFile</p>
+              <p className="font-display text-lg font-bold">Sealpost</p>
               <p className="mt-2 max-w-xs text-sm text-[var(--ink-muted)]">
-                Trust. Control. Simplicity. Every file you send carries your
-                name — and answers only to you.
+                Name registry and Ed25519 file signing. Apache-2.0, no
+                analytics, self-hostable.
               </p>
             </div>
             <div className="text-sm">
-              <p className="label-caps mb-3">Registry</p>
+              <p className="label-caps mb-3">Project</p>
               <ul className="space-y-2 text-[var(--ink-muted)]">
                 <li>
-                  <Link href="/#reserve" className="hover:text-[var(--ink)]">
-                    Reserve a name
+                  <Link href="/#signup" className="hover:text-[var(--ink)]">
+                    Sign up
                   </Link>
                 </li>
                 <li>
-                  <Link href="/learn" className="hover:text-[var(--ink)]">
-                    How it works
+                  <Link href="/docs" className="hover:text-[var(--ink)]">
+                    Docs
                   </Link>
                 </li>
                 <li>
-                  <Link href="/support" className="hover:text-[var(--ink)]">
-                    Support
+                  <Link href="/registry" className="hover:text-[var(--ink)]">
+                    Registry
                   </Link>
                 </li>
               </ul>
             </div>
             <div className="text-sm">
-              <p className="label-caps mb-3">Contact</p>
+              <p className="label-caps mb-3">License</p>
               <ul className="space-y-2 text-[var(--ink-muted)]">
-                <li>
-                  <a href="tel:8005577884" className="hover:text-[var(--ink)]">
-                    (800) 557-7884
-                  </a>
-                </li>
-                <li>hello@superfile.example</li>
-                <li>Wave 02 — early access</li>
+                <li>Apache-2.0</li>
+                <li>SQLite storage</li>
+                <li>No third-party scripts</li>
               </ul>
             </div>
           </div>
           <div className="hairline">
             <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4 text-xs text-[var(--ink-muted)]">
-              <span>© {YEAR} SuperFile (clone)</span>
-              <span>A reservation is a hold, not a grant of ownership.</span>
+              <span>© {YEAR} Sealpost contributors</span>
+              <span>A hold is not a grant of ownership.</span>
             </div>
           </div>
         </footer>

@@ -1,16 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   getName,
-  getExtension,
   listExtensionsFor,
-  EXTENSION_PRICE,
-  MAX_EXTENSIONS,
-  BUSINESS_PRICE,
+  getDb,
 } from "@/lib/registry";
 
 /**
  * GET /api/registry?name=jane
- * Public registry lookup: hold status, class, owned extensions.
+ * Public registry lookup: hold status, owned extensions, public key.
  *
  * GET /api/registry (no name)
  * Summary stats: held names, granted names, extensions registered.
@@ -21,8 +18,7 @@ export async function GET(req: NextRequest) {
     .replace(/^@/, "");
 
   if (!name) {
-    // summary
-    const db = (await import("@/lib/registry")).getDb();
+    const db = getDb();
     const names = db.prepare("SELECT status, COUNT(*) c FROM names GROUP BY status").all() as {
       status: string;
       c: number;
@@ -33,7 +29,6 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       names: summary,
       extensions: extCount,
-      pricing: { extension: EXTENSION_PRICE, business: BUSINESS_PRICE, maxExtensions: MAX_EXTENSIONS },
     });
   }
 
@@ -44,7 +39,6 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     available: false,
     name: `@${entry.name}`,
-    klass: entry.klass,
     status: entry.status,
     publicKey: entry.publicKey,
     extensions: listExtensionsFor(entry.name).map((e) => e.ext),

@@ -1,12 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { reserve, type NameClass } from "@/lib/registry";
+import { reserve } from "@/lib/registry";
 
 type ReserveBody = {
   name?: string;
-  klass?: string;
-  extensions?: string[];
-  companySize?: string;
   email?: string;
+  extensions?: string[];
 };
 
 export async function POST(req: NextRequest) {
@@ -19,10 +17,9 @@ export async function POST(req: NextRequest) {
 
   const result = reserve({
     name: (body.name ?? "").toLowerCase(),
-    klass: (body.klass ?? "") as NameClass,
+    klass: "individual",
     email: body.email ?? "",
     extensions: body.extensions ?? [],
-    companySize: body.companySize,
   });
 
   if (!result.ok) {
@@ -34,7 +31,6 @@ export async function POST(req: NextRequest) {
     status: "held",
     name: result.name,
     grantedExtensions: result.grantedExtensions,
-    total: result.total,
     privateKeyB64: result.privateKeyB64,
     note: "Store privateKeyB64 now — it is shown once and signs your files.",
   });

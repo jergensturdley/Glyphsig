@@ -40,6 +40,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <Link href="/registry" className="hover:text-[var(--accent)]">
                 Registry
               </Link>
+              <Link href="/dashboard" className="hover:text-[var(--accent)]">
+                Dashboard
+              </Link>
               <Link
                 href="/#signup"
                 className="border border-[var(--ink)] px-3 py-1.5 text-xs uppercase tracking-widest hover:bg-[var(--ink)] hover:text-[var(--bg)]"

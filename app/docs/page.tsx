@@ -84,9 +84,32 @@ export default function DocsPage() {
         it.
       </p>
 
+      <h2 className="font-display mt-16 text-2xl font-bold">
+        Dashboard &amp; offline client
+      </h2>
+      <p className="mt-3 text-sm leading-6 text-[var(--ink-muted)]">
+        The <Link href="/dashboard" className="text-[var(--accent)] hover:underline">dashboard</Link>{" "}
+        signs and verifies files entirely in your browser — the private key
+        never leaves the page. It downloads a{" "}
+        <span className="font-mono-u">.seal</span> sidecar you ship alongside
+        each file.
+      </p>
+      <p className="mt-3 text-sm leading-6 text-[var(--ink-muted)]">
+        For offline use, the{" "}
+        <span className="font-mono-u">client/sealpost.js</span> CLI signs and
+        verifies with the same canonical payload, zero dependencies:
+      </p>
+      <pre className="font-mono-u mt-4 overflow-x-auto border border-[var(--line)] bg-[var(--bg-raised)] p-4 text-sm">
+{`# sign a file (writes <file>.seal)
+node client/sealpost.js sign --name alice --key <priv> --file ./doc.pdf
+
+# verify offline (needs only the public key)
+node client/sealpost.js verify --name alice --key <pub> --file ./doc.pdf`}
+      </pre>
+
       <div className="mt-12 flex gap-4">
-        <Link href="/#signup" className="btn btn-primary">
-          Sign up
+        <Link href="/dashboard" className="btn btn-primary">
+          Dashboard
         </Link>
         <Link href="/registry" className="btn">
           Registry

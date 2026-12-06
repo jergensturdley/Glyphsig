@@ -25,10 +25,28 @@ npm run build && npm start
 
 - `GET /api/check?name=<name>` — availability
 - `POST /api/reserve` — `{ name, email, extensions[] }` → `{ holdId, privateKeyB64 }` (key shown once)
+- `POST /api/auth` — sign in: `{ name, email }` → session cookie
+- `GET /api/auth/session` — current session; `POST` signs out
+- `GET /api/auth/recover-key` — hands the stored private key back to a signed-in session
+- `POST /api/auth/rotate-key` — mints a fresh keypair for the signed-in registration (for lost/legacy keys)
 - `GET /api/registry` / `GET /api/registry?name=<name>` — summary stats / single entry with public key and owned extensions
 - `GET /api/extensions?ext=<ext>` — extension ownership; POST checks claimability
 - `POST /api/sign` — `{ name, privateKeyB64, content | contentB64, extension? }` → signature record
 - `PUT /api/sign` — verify: `{ signer, content | contentB64, signatureB64, extension? }`
+
+## Sign-in & key recovery
+
+Registered before? Sign in at the bottom of the home page with your name +
+email. You land on the dashboard and your signing key loads automatically —
+stored in page memory only, never on disk.
+
+- Registrations created after the seed column shipped recover their key
+  straight from the registry (the seed is stored server-side).
+- Legacy registrations show a rotate panel: one click mints a fresh
+  keypair, updates the registry, and shows the new private key once.
+- Rotate is always available for signed-in users who lost their key. Old
+  signatures stop verifying after rotation; verifiers always fetch the
+  current public key from the registry.
 
 ## Signature format
 

@@ -53,7 +53,8 @@ export function getDb(): Database.Database {
       hold_id     TEXT NOT NULL,
       created_at  TEXT NOT NULL,
       granted_at  TEXT,
-      public_key  TEXT NOT NULL
+      public_key  TEXT NOT NULL,
+      private_key_seed TEXT
     );
     CREATE TABLE IF NOT EXISTS extensions (
       ext        TEXT PRIMARY KEY,
@@ -62,7 +63,21 @@ export function getDb(): Database.Database {
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_ext_owner ON extensions(owner);
+    CREATE TABLE IF NOT EXISTS sessions (
+      token      TEXT PRIMARY KEY,
+      name       TEXT NOT NULL REFERENCES names(name),
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_sessions_name ON sessions(name);
   `);
+  // Migrate: add private_key_seed to existing names tables (idempotent).
+  const cols = db
+    .prepare("PRAGMA table_info(names)")
+    .all() as { name: string }[];
+  if (!cols.some((c) => c.name === "private_key_seed")) {
+    db.exec("ALTER TABLE names ADD COLUMN private_key_seed TEXT");
+  }
   return db;
 }
 
@@ -73,17 +88,21 @@ export function mintHoldId(): string {
     .toUpperCase()}`;
 }
 
-export function generateKeypair(): { publicKey: string; privateKey: string } {
+export function generateKeypair(): { publicKey: string; privateKey: string; seed: string } {
   const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519", {
     publicKeyEncoding: { type: "spki", format: "der" },
     privateKeyEncoding: { type: "pkcs8", format: "der" },
   });
   // Store/return raw 32-byte keys base64 for compactness.
   const rawPub = publicKey.subarray(publicKey.length - 32);
-  const rawPriv = privateKey.subarray(privateKey.length - 32, privateKey.length - 32 + 64);
+  // The Ed25519 PKCS8 DER is 48 bytes: a 16-byte header followed by the
+  // 32-byte seed. That seed IS the signing key clients use; the public half
+  // is re-derived on import.
+  const seed = privateKey.subarray(privateKey.length - 32);
   return {
     publicKey: Buffer.from(rawPub).toString("base64"),
-    privateKey: Buffer.from(rawPriv).toString("base64"),
+    privateKey: Buffer.from(seed).toString("base64"),
+    seed: Buffer.from(seed).toString("base64"),
   };
 }
 
@@ -168,13 +187,13 @@ export function reserve(input: ReserveInput): ReserveResult {
 
   const tx = d.transaction((): ReserveResult => {
     if (getName(name)) return { ok: false, error: "name already held" };
-    const { publicKey, privateKey } = generateKeypair();
+    const { publicKey, privateKey, seed } = generateKeypair();
     const holdId = mintHoldId();
     const now = new Date().toISOString();
     d.prepare(
-      `INSERT INTO names (name, klass, status, email, company_size, hold_id, created_at, public_key)
-       VALUES (?, ?, 'held', ?, ?, ?, ?, ?)`,
-    ).run(name, input.klass, input.email, input.companySize ?? null, holdId, now, publicKey);
+      `INSERT INTO names (name, klass, status, email, company_size, hold_id, created_at, public_key, private_key_seed)
+       VALUES (?, ?, 'held', ?, ?, ?, ?, ?, ?)`,
+    ).run(name, input.klass, input.email, input.companySize ?? null, holdId, now, publicKey, seed);
 
     const insExt = d.prepare(
       "INSERT INTO extensions (ext, owner, price, created_at) VALUES (?, ?, 0, ?)",
@@ -342,4 +361,98 @@ function wrapEd25519Spki(raw32: Buffer): Buffer {
   // SPKI header for Ed25519: 302a300506032b6570032100 + key
   const header = Buffer.from("302a300506032b6570032100", "hex");
   return Buffer.concat([header, raw32]);
+}
+
+// ---------- sessions / sign-in ----------
+
+export const SESSION_COOKIE = "sealpost_session";
+export const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
+
+export interface SessionInfo {
+  token: string;
+  name: string;
+  expiresAt: string;
+}
+
+/**
+ * Verify a registration by @name + email and mint a session token.
+ * The email must match the registry entry exactly (case-insensitive).
+ */
+export function signIn(name: string, email: string): SessionInfo | { error: string } {
+  const n = getName(name.toLowerCase());
+  if (!n) return { error: "no registration for that name" };
+  if (n.email.toLowerCase() !== email.trim().toLowerCase())
+    return { error: "email does not match this registration" };
+  const token = crypto.randomBytes(32).toString("hex");
+  const now = new Date();
+  const expires = new Date(now.getTime() + SESSION_TTL_MS);
+  getDb()
+    .prepare(
+      "INSERT INTO sessions (token, name, created_at, expires_at) VALUES (?, ?, ?, ?)",
+    )
+    .run(token, n.name, now.toISOString(), expires.toISOString());
+  return { token, name: n.name, expiresAt: expires.toISOString() };
+}
+
+/** Resolve a session token to its registration name, or undefined. */
+export function getSession(name: string): RegistryName | undefined {
+  const row = getDb()
+    .prepare(
+      "SELECT name FROM sessions WHERE token = ? AND expires_at > ?",
+    )
+    .get(name, new Date().toISOString()) as { name: string } | undefined;
+  if (!row) return undefined;
+  return getName(row.name);
+}
+
+export function getSessionByToken(token: string): RegistryName | undefined {
+  const row = getDb()
+    .prepare(
+      "SELECT name FROM sessions WHERE token = ? AND expires_at > ?",
+    )
+    .get(token, new Date().toISOString()) as { name: string } | undefined;
+  if (!row) return undefined;
+  return getName(row.name);
+}
+
+export function signOut(token: string): void {
+  getDb().prepare("DELETE FROM sessions WHERE token = ?").run(token);
+}
+
+/**
+ * Rotate the signing key for a registration: generate a fresh keypair,
+ * store the new public key + seed, and return the new private key.
+ * Requires a valid session (the user proved control of name + email).
+ * Old signatures made with the previous key stop verifying; the registry
+ * always serves the current public key, so verifiers pick up the new one.
+ */
+export function rotateKey(name: string): { privateKey: string } | { error: string } {
+  const n = getName(name);
+  if (!n) return { error: "no registration for that name" };
+  const { publicKey, privateKey, seed } = generateKeypair();
+  getDb()
+    .prepare(
+      "UPDATE names SET public_key = ?, private_key_seed = ? WHERE name = ?",
+    )
+    .run(publicKey, seed, name);
+  return { privateKey };
+}
+
+/**
+ * Recover the signing key for a registration. The registry stores the
+ * 32-byte Ed25519 seed (private_key_seed) alongside the public key, so the
+ * signing key can be recovered for any registration created after the seed
+ * column was added. Legacy rows (no seed) return undefined.
+ * Returns the raw 32-byte seed base64 — the same format reserve() hands out.
+ */
+export function recoverPrivateKey(name: string): string | undefined {
+  const n = getName(name);
+  if (!n) return undefined;
+  const row = getDb()
+    .prepare("SELECT private_key_seed FROM names WHERE name = ?")
+    .get(name) as { private_key_seed?: string } | undefined;
+  if (!row?.private_key_seed) return undefined;
+  const seedBuf = Buffer.from(row.private_key_seed, "base64");
+  if (seedBuf.length !== 32) return undefined;
+  return seedBuf.toString("base64");
 }

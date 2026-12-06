@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import SignIn from "@/components/SignIn";
 
 type Availability = "idle" | "checking" | "available" | "taken" | "invalid";
 
@@ -10,6 +12,7 @@ const MAX_EXTENSIONS = 10;
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 export default function SignupGate() {
+  const router = useRouter();
   const [name, setName] = useState("");
   const [availability, setAvailability] = useState<Availability>("idle");
   const [extensions, setExtensions] = useState<string[]>([]);
@@ -136,6 +139,10 @@ export default function SignupGate() {
         </p>
 
         <div className="mt-8">
+          <SignIn onSignedIn={() => router.push("/dashboard")} />
+        </div>
+
+        <div className="mt-8">
           <label htmlFor="name" className="label-caps">
             Name
           </label>
@@ -151,6 +158,7 @@ export default function SignupGate() {
                 setName(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))
               }
               autoComplete="off"
+              data-1p-ignore=""
             />
           </div>
           <p className="mt-2 h-5 text-sm" role="status" aria-live="polite">
@@ -186,6 +194,8 @@ export default function SignupGate() {
             placeholder="you@example.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
+            autoComplete="off"
+            data-1p-ignore=""
           />
         </div>
       </div>

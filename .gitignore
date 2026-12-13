@@ -4,3 +4,6 @@ next-env.d.ts
 out/
 *.tsbuildinfo
 data/
+
+# design review captures
+.impeccable/review/

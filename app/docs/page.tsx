@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "Docs — Sealpost",
+  title: "Docs · Sealpost",
   description:
     "Sealpost API reference: name registration, extensions, Ed25519 signing and verification.",
 };
@@ -71,7 +71,7 @@ const ENDPOINTS = [
   {
     method: "POST",
     path: "/api/sign",
-    body: "Server-side signing for scripts. Body: { name, privateKeyB64, content | contentB64, extension? }. The key crosses the network; the dashboard and CLI sign locally instead.",
+    body: "Server-side signing for scripts. Body: { name, privateKeyB64, content | contentB64, extension? }. The key crosses the network; the desk and CLI sign locally instead.",
   },
   {
     method: "PUT",
@@ -82,9 +82,8 @@ const ENDPOINTS = [
 
 export default function DocsPage() {
   return (
-    <div className="mx-auto max-w-3xl px-6 py-20">
-      <p className="label-caps">Docs</p>
-      <h1 className="font-display mt-3 text-4xl font-bold">API reference</h1>
+    <div className="mx-auto max-w-3xl px-5 pt-14 sm:px-6">
+      <h1 className="font-display text-3xl sm:text-4xl">Docs</h1>
       <p className="mt-4 text-[var(--ink-muted)]">
         All endpoints are JSON. Storage is a local SQLite file
         ({"data/registry.db"}, overridable with SEALPOST_DB).
@@ -94,7 +93,7 @@ export default function DocsPage() {
         {ENDPOINTS.map((e) => (
           <section key={e.path + e.method} className="py-6">
             <p className="font-mono-u text-sm">
-              <span className="mr-2 border border-[var(--line)] px-1.5 py-0.5 text-xs">
+              <span className="mr-2 inline-block min-w-12 rounded bg-[var(--ground-deep)] px-1.5 py-0.5 text-center text-xs text-[var(--oiii)]">
                 {e.method}
               </span>
               {e.path}
@@ -104,13 +103,13 @@ export default function DocsPage() {
         ))}
       </div>
 
-      <h2 className="font-display mt-16 text-2xl font-bold">
+      <h2 className="font-display mt-14 text-2xl">
         Signature format
       </h2>
       <p className="mt-3 text-sm leading-6 text-[var(--ink-muted)]">
         Signatures are Ed25519 over a canonical payload:
       </p>
-      <pre className="font-mono-u mt-4 overflow-x-auto border border-[var(--line)] bg-[var(--bg-raised)] p-4 text-sm">
+      <pre className="font-mono-u mt-4 overflow-x-auto rounded-lg border border-[var(--line)] bg-[var(--ground-deep)] p-4 text-sm">
 {`sealpost/v1
 @name
 [.extension]
@@ -124,12 +123,12 @@ export default function DocsPage() {
         it.
       </p>
 
-      <h2 className="font-display mt-16 text-2xl font-bold">
-        Dashboard &amp; offline client
+      <h2 className="font-display mt-14 text-2xl">
+        Desk &amp; offline client
       </h2>
       <p className="mt-3 text-sm leading-6 text-[var(--ink-muted)]">
-        The <Link href="/dashboard" className="text-[var(--accent)] hover:underline">dashboard</Link>{" "}
-        signs and verifies files entirely in your browser — the private key
+        The <Link href="/" className="link">desk on the home page</Link>{" "}
+        signs and verifies files entirely in your browser; the private key
         never leaves the page. It downloads a{" "}
         <span className="font-mono-u">.seal</span> sidecar you ship alongside
         each file.
@@ -139,7 +138,7 @@ export default function DocsPage() {
         <span className="font-mono-u">client/sealpost.js</span> CLI signs and
         verifies with the same canonical payload, zero dependencies:
       </p>
-      <pre className="font-mono-u mt-4 overflow-x-auto border border-[var(--line)] bg-[var(--bg-raised)] p-4 text-sm">
+      <pre className="font-mono-u mt-4 overflow-x-auto rounded-lg border border-[var(--line)] bg-[var(--ground-deep)] p-4 text-sm">
 {`# sign a file (writes <file>.seal)
 node client/sealpost.js sign --name alice --key <priv> --file ./doc.pdf
 
@@ -147,7 +146,7 @@ node client/sealpost.js sign --name alice --key <priv> --file ./doc.pdf
 node client/sealpost.js verify --name alice --key <pub> --file ./doc.pdf`}
       </pre>
 
-      <h2 className="font-display mt-16 text-2xl font-bold">Self-hosting</h2>
+      <h2 className="font-display mt-14 text-2xl">Self-hosting</h2>
       <p className="mt-3 text-sm leading-6 text-[var(--ink-muted)]">
         Set these environment variables before <span className="font-mono-u">npm start</span>.
         Pick the verification mode that fits the instance:
@@ -176,8 +175,8 @@ node client/sealpost.js verify --name alice --key <pub> --file ./doc.pdf`}
       </p>
 
       <div className="mt-12 flex gap-4">
-        <Link href="/dashboard" className="btn btn-primary">
-          Dashboard
+        <Link href="/" className="btn btn-primary">
+          Open the desk
         </Link>
         <Link href="/registry" className="btn">
           Registry

@@ -3,10 +3,7 @@
 import { useState } from "react";
 import type { VerifyMode } from "@/lib/config";
 
-/**
- * Two-step sign-in: name + email, then the one-time code (unless the instance
- * runs with SEALPOST_VERIFY=off, where step one signs in directly).
- */
+/** Two steps: name + email, then the one-time code (one step when verification is off). */
 export default function SignIn({
   onSignedIn,
   verify,
@@ -30,103 +27,93 @@ export default function SignIn({
     return { res, data: await res.json().catch(() => ({})) };
   };
 
-  const requestCode = async () => {
+  const submit = async () => {
     setError(null);
     setBusy(true);
     try {
-      const { res, data } = await post("/api/auth", { name, email });
-      if (!res.ok) return setError(data.error ?? "sign-in failed");
-      if (data.codeSent) setStep("code");
-      else onSignedIn(data.name);
+      if (step === "email") {
+        const { res, data } = await post("/api/auth", { name, email });
+        if (!res.ok) return setError(data.error ?? "Sign-in failed.");
+        if (data.codeSent) setStep("code");
+        else onSignedIn(data.name);
+      } else {
+        const { res, data } = await post("/api/auth/confirm", { name, code });
+        if (!res.ok) return setError("That code is wrong or has expired.");
+        onSignedIn(data.name);
+      }
     } catch {
-      setError("sign-in failed");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const confirm = async () => {
-    setError(null);
-    setBusy(true);
-    try {
-      const { res, data } = await post("/api/auth/confirm", { name, code });
-      if (!res.ok) return setError(data.error ?? "invalid or expired code");
-      onSignedIn(data.name);
-    } catch {
-      setError("sign-in failed");
+      setError("Couldn't reach the registry. Try again.");
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <div className="border border-[var(--line)] bg-[var(--bg-raised)] p-6">
-      <p className="label-caps">Already registered? Sign in</p>
+    <form
+      className="grid gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
       {step === "email" ? (
         <>
-          <p className="mt-2 text-sm text-[var(--ink-muted)]">
-            {verify === "off"
-              ? "Sign in with the name and email you registered with."
-              : "Enter the name and email you registered with and we'll send a one-time code."}
-          </p>
-          <div className="mt-4 grid gap-4">
-            <div>
-              <label htmlFor="si-name" className="label-caps">
-                Name
-              </label>
-              <div className="mt-1 flex items-baseline gap-1">
-                <span className="font-display text-xl">@</span>
-                <input
-                  id="si-name"
-                  className="input-line font-display text-xl"
-                  placeholder="yourname"
-                  value={name}
-                  maxLength={30}
-                  autoComplete="off"
-                  data-1p-ignore=""
-                  onChange={(e) => setName(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))}
-                />
-              </div>
-            </div>
-            <div>
-              <label htmlFor="si-email" className="label-caps">
-                Email
-              </label>
+          <label className="block">
+            <span className="label">Name</span>
+            <span className="relative mt-1 block">
+              <span className="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-[var(--ink-3)]">@</span>
               <input
-                id="si-email"
-                type="email"
-                className="input-line mt-1"
-                placeholder="you@example.com"
-                value={email}
-                autoComplete="email"
-                onChange={(e) => setEmail(e.target.value)}
+                id="si-name"
+                className="field font-mono-u pl-7"
+                placeholder="yourname"
+                value={name}
+                maxLength={30}
+                autoComplete="username"
+                onChange={(e) => setName(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))}
               />
-            </div>
-          </div>
+            </span>
+          </label>
+          <label className="block">
+            <span className="label">Email</span>
+            <input
+              id="si-email"
+              type="email"
+              className="field mt-1"
+              placeholder="you@example.com"
+              value={email}
+              autoComplete="email"
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </label>
+          <p className="hint">
+            {verify === "off"
+              ? "This instance signs you in with name and email alone."
+              : "We'll send a 6-digit code to that email."}
+          </p>
         </>
       ) : (
         <>
-          <p className="mt-2 text-sm text-[var(--ink-muted)]">
+          <p className="text-sm">
             {verify === "console"
-              ? "This instance doesn't send email. Ask its operator for your sign-in code (it's in the server log)."
-              : `If @${name} is registered to ${email}, a 6-digit code is on its way. It expires in 10 minutes.`}
+              ? "This instance doesn't send email. Ask its operator for your code."
+              : `If @${name} is registered to ${email}, a code is on its way.`}
           </p>
-          <label htmlFor="si-code" className="label-caps mt-4 block">
-            Code
+          <label className="block">
+            <span className="label">Code</span>
+            <input
+              id="si-code"
+              className="field font-mono-u mt-1 text-center text-2xl tracking-[0.5em]"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              autoFocus
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+            />
           </label>
-          <input
-            id="si-code"
-            className="input-line font-mono-u mt-1 text-xl tracking-[0.4em]"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={6}
-            value={code}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-            onKeyDown={(e) => e.key === "Enter" && code.length === 6 && confirm()}
-          />
           <button
             type="button"
-            className="mt-2 text-xs text-[var(--ink-muted)] hover:text-[var(--ink)]"
+            className="link justify-self-start text-sm"
             onClick={() => {
               setStep("email");
               setCode("");
@@ -138,18 +125,16 @@ export default function SignIn({
         </>
       )}
       {error && (
-        <p className="mt-3 text-sm text-[var(--danger)]" role="alert">
+        <p className="text-sm text-[var(--halpha)]" role="alert">
           {error}
         </p>
       )}
       <button
-        type="button"
-        className="btn mt-4 w-full"
+        className="btn btn-primary w-full"
         disabled={busy || (step === "email" ? !name || !email : code.length !== 6)}
-        onClick={step === "email" ? requestCode : confirm}
       >
-        {busy ? "Working…" : step === "email" ? (verify === "off" ? "Sign in" : "Send code") : "Sign in"}
+        {busy ? "One moment…" : step === "email" ? (verify === "off" ? "Sign in" : "Send code") : "Sign in"}
       </button>
-    </div>
+    </form>
   );
 }

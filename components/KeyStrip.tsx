@@ -11,6 +11,7 @@ type Panel = null | "paste" | "backup" | "rotate";
 export default function KeyStrip({ k, onSignIn }: { k: Keyring; onSignIn: () => void }) {
   const [panel, setPanel] = useState<Panel>(null);
   const [pass, setPass] = useState("");
+  const [compromised, setCompromised] = useState(false);
   const [paste, setPaste] = useState("");
   const [pasteName, setPasteName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -267,13 +268,32 @@ export default function KeyStrip({ k, onSignIn }: { k: Keyring; onSignIn: () => 
           className="develop mt-3 flex flex-wrap items-end gap-3 border-t border-[var(--line)] pt-3"
           onSubmit={(e) => {
             e.preventDefault();
-            void run(() => k.rotate(pass), "New key registered. Other sessions were signed out.");
+            void run(
+              () => k.rotate(pass, compromised),
+              compromised
+                ? "New key registered. Everything signed with the old key is now marked untrusted."
+                : "New key registered. Other sessions were signed out.",
+            );
           }}
         >
           <p className="hint w-full">
-            Makes a new key in this browser and registers it. Files signed with the old key will stop
-            verifying.
+            Makes a new key in this browser and registers it. Files and links signed with the old key keep
+            verifying as signed with an earlier key.
           </p>
+          <label className="flex w-full items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={compromised}
+              onChange={(e) => setCompromised(e.target.checked)}
+            />
+            <span>
+              My old key was lost or stolen.{" "}
+              <span className="text-[var(--ink-2)]">
+                Everything signed with it will show as untrusted, including things you signed yourself.
+              </span>
+            </span>
+          </label>
           <label className="block min-w-0 flex-1">
             <span className="label">Backup passphrase (optional)</span>
             <input

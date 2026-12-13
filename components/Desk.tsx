@@ -15,7 +15,7 @@ import { IconAltered, IconCheck, IconDownload, IconPlate, IconSeal, IconWarn, Ic
 
 type Signed = { fileName: string; record: SignatureRecord; seal: string };
 
-type Outcome = "valid" | "altered" | "badsig" | "unknown";
+type Outcome = "valid" | "altered" | "badsig" | "revoked" | "unknown";
 type Verified = {
   fileName: string;
   seal: SignatureRecord;
@@ -23,6 +23,8 @@ type Verified = {
   outcome: Outcome;
   status?: string;
   reason?: string;
+  /** Set when an earlier (retired) key made the signature. */
+  keyRetiredAt?: string;
 };
 
 type Result =
@@ -108,13 +110,36 @@ export default function Desk({ k, onNeedKey }: { k: Keyring; onNeedKey: () => vo
       if (!reg.publicKey) {
         v = { fileName: file.name, seal, fileHash, outcome: "unknown", reason: `@${signer} isn't in this registry.` };
       } else {
-        const r = await verifyFile(signer, reg.publicKey, bytes, seal.signature, seal.extension || undefined);
-        const outcome: Outcome = r.ok
-          ? "valid"
+        // Current key first, then retired ones: routine rotations keep old seals valid.
+        const keys: { publicKey: string; retiredAt?: string; revoked?: boolean }[] = [
+          { publicKey: reg.publicKey },
+          ...(Array.isArray(reg.previousKeys) ? reg.previousKeys : []),
+        ];
+        let hit: (typeof keys)[number] | undefined;
+        let r: { ok: boolean; reason?: string } = { ok: false };
+        for (const key of keys) {
+          r = await verifyFile(signer, key.publicKey, bytes, seal.signature, seal.extension || undefined);
+          if (r.ok) {
+            hit = key;
+            break;
+          }
+        }
+        const outcome: Outcome = hit
+          ? hit.revoked
+            ? "revoked"
+            : "valid"
           : seal.payloadSha256 && seal.payloadSha256 !== fileHash
             ? "altered"
             : "badsig";
-        v = { fileName: file.name, seal, fileHash, outcome, status: reg.status, reason: r.reason };
+        v = {
+          fileName: file.name,
+          seal,
+          fileHash,
+          outcome,
+          status: reg.status,
+          reason: r.reason,
+          keyRetiredAt: hit?.retiredAt,
+        };
       }
       setResult({ kind: "verified", v });
     } catch (e) {
@@ -389,12 +414,14 @@ function VerifiedView({ v }: { v: Verified }) {
     valid: "Valid",
     altered: "Altered",
     badsig: "Not signed by this name",
+    revoked: "Key revoked",
     unknown: "Unknown signer",
   }[v.outcome];
   const body = {
     valid: `This is exactly the file ${signer} signed.`,
     altered: "The file has changed since it was signed. Not one byte may differ.",
-    badsig: `The seal's signature doesn't match ${v.seal.signer}'s current key. It may be forged, or signed with a key that has since been replaced.`,
+    badsig: `The seal's signature doesn't match any of ${v.seal.signer}'s keys. It may be forged.`,
+    revoked: `This was signed with a key ${v.seal.signer} reported lost or stolen${v.keyRetiredAt ? ` on ${new Date(v.keyRetiredAt).toLocaleDateString()}` : ""}. Don't trust it.`,
     unknown: v.reason ?? "The signer isn't in this registry.",
   }[v.outcome];
 
@@ -438,6 +465,12 @@ function VerifiedView({ v }: { v: Verified }) {
           )}
           <dt className="text-[var(--ink-2)]">Signed</dt>
           <dd>{v.seal.createdAt ? new Date(v.seal.createdAt).toLocaleString() : "unknown"}</dd>
+          {v.outcome === "valid" && v.keyRetiredAt && (
+            <>
+              <dt className="text-[var(--ink-2)]">Key</dt>
+              <dd>An earlier key, retired {new Date(v.keyRetiredAt).toLocaleDateString()}</dd>
+            </>
+          )}
         </dl>
         {v.outcome === "valid" && v.status === "held" && (
           <p className="hint mt-3">

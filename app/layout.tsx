@@ -50,6 +50,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               Sealpost
             </Link>
             <nav className="flex items-center gap-1 text-sm">
+              <Link href="/links" className="btn btn-ghost min-h-9 whitespace-nowrap px-3">
+                <span className="sm:hidden">Check</span>
+                <span className="hidden sm:inline">Check a link</span>
+              </Link>
               <Link href="/registry" className="btn btn-ghost min-h-9 px-3">
                 Registry
               </Link>

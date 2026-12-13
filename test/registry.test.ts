@@ -145,7 +145,7 @@ test("expired pending signups free the name and extensions", () => {
   assert.equal(r.getExtension("report"), undefined);
 });
 
-test("rotation: new key, old signatures fail, other sessions signed out, legacy seed erased", () => {
+test("rotation: new key, old signatures marked earlier, other sessions signed out, legacy seed erased", () => {
   setEnv({ SEALPOST_VERIFY: "off" });
   const kp = keypair();
   reserveOk({ name: "alice", publicKey: kp.publicKey });
@@ -156,7 +156,10 @@ test("rotation: new key, old signatures fail, other sessions signed out, legacy 
   const rec = r.sign({ name: "alice", privateKeyB64: kp.privateKey, fileContent: "x" });
   const kp2 = keypair();
   assert.equal(r.rotateKey("alice", kp2.publicKey, undefined, s1.session.token).ok, true);
-  assert.equal(r.verify({ signer: "alice", fileContent: "x", signatureB64: rec.signature }).ok, false);
+  // Routine rotation: the old signature still verifies, flagged as an earlier key.
+  const old = r.verify({ signer: "alice", fileContent: "x", signatureB64: rec.signature });
+  assert.equal(old.ok, true);
+  assert.equal(old.key?.state, "earlier");
   assert.ok(r.getSessionByToken(s1.session.token));
   assert.equal(r.getSessionByToken(s2.session.token), undefined);
   assert.equal(r.getKeyMaterial("alice").legacySeed, undefined);

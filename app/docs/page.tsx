@@ -54,9 +54,19 @@ const ENDPOINTS = [
     body: "Signed in: store or delete (null) your encrypted key backup. Body: { keyBackup }.",
   },
   {
+    method: "GET",
+    path: "/api/links/lookup?url=…",
+    body: "Public, CORS-open: every signed statement about this exact link with a fresh verdict, plus how many other signed links exist on the host. For mail filters and browser extensions.",
+  },
+  {
+    method: "GET",
+    path: "/api/links/:id",
+    body: "Public: one signed link statement, the exact signed text, public key, signature and verdict. Verify it yourself with any Ed25519 library.",
+  },
+  {
     method: "POST",
     path: "/api/auth/rotate-key",
-    body: "Signed in: register a new public key. Body: { publicKey, keyBackup? }. Old signatures stop verifying; other sessions are signed out.",
+    body: "Signed in: register a new public key. Body: { publicKey, keyBackup?, compromised? }. Old signatures keep verifying as an earlier key unless compromised is true, which revokes them. Other sessions are signed out.",
   },
   {
     method: "GET",

@@ -45,6 +45,7 @@ export interface RegistryName {
   grantedAt?: string;
   emailVerifiedAt?: string;
   publicKey: string; // base64 raw Ed25519 public key (32 bytes)
+  keyAddedAt: string;
   grantSource?: "admin" | "auto" | "billing";
   stripeCustomer?: string;
   stripeSubscription?: string;
@@ -136,7 +137,38 @@ export function getDb(): Database.Database {
       received_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_names_sub ON names(stripe_subscription);
+    -- Retired signing keys. Routine rotations keep verifying old signatures;
+    -- revoked (compromised) keys never verify again.
+    CREATE TABLE IF NOT EXISTS key_history (
+      name       TEXT NOT NULL,
+      public_key TEXT NOT NULL,
+      added_at   TEXT NOT NULL,
+      retired_at TEXT NOT NULL,
+      revoked    INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (name, public_key)
+    );
+    -- Signed statements about URLs (see lib/link-statement.ts).
+    CREATE TABLE IF NOT EXISTS link_statements (
+      id          TEXT PRIMARY KEY,
+      name        TEXT NOT NULL,
+      kind        TEXT NOT NULL,
+      url         TEXT NOT NULL,
+      host        TEXT NOT NULL,
+      issued_at   TEXT NOT NULL,
+      expires_at  TEXT,
+      sha256      TEXT,
+      note        TEXT,
+      public_key  TEXT NOT NULL,
+      signature   TEXT NOT NULL,
+      revoked_at  TEXT,
+      last_check_at TEXT,
+      last_check  TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_links_url ON link_statements(url);
+    CREATE INDEX IF NOT EXISTS idx_links_host ON link_statements(host);
+    CREATE INDEX IF NOT EXISTS idx_links_name ON link_statements(name);
   `);
+  if (!cols.has("key_added_at")) db.exec("ALTER TABLE names ADD COLUMN key_added_at TEXT");
   return db;
 }
 
@@ -202,6 +234,7 @@ function rowToName(row: Record<string, string> | undefined): RegistryName | unde
     grantedAt: row.granted_at || undefined,
     emailVerifiedAt: row.email_verified_at || undefined,
     publicKey: row.public_key,
+    keyAddedAt: row.key_added_at || row.created_at,
     grantSource: (row.grant_source || undefined) as RegistryName["grantSource"],
     stripeCustomer: row.stripe_customer || undefined,
     stripeSubscription: row.stripe_subscription || undefined,
@@ -230,6 +263,9 @@ function deleteName(name: string): void {
   d.prepare("DELETE FROM sessions WHERE name = ?").run(name);
   d.prepare("DELETE FROM auth_codes WHERE name = ?").run(name);
   d.prepare("DELETE FROM extensions WHERE owner = ?").run(name);
+  // A released name must not carry its old owner's keys or statements to a new owner.
+  d.prepare("DELETE FROM key_history WHERE name = ?").run(name);
+  d.prepare("DELETE FROM link_statements WHERE name = ?").run(name);
   d.prepare("DELETE FROM names WHERE name = ?").run(name);
 }
 
@@ -658,6 +694,8 @@ export interface VerifyInput {
 export interface VerifyResult {
   ok: boolean;
   reason?: string;
+  /** Which key matched: the current one, an earlier (routinely retired) one, or a revoked one. */
+  key?: KeyMatch;
   /** Registry status of the signer; "held" = valid key, ownership not granted yet. */
   status?: HoldStatus;
   granted?: boolean;
@@ -675,17 +713,63 @@ export function verify(input: VerifyInput): VerifyResult {
   const fileBytes =
     typeof input.fileContent === "string" ? Buffer.from(input.fileContent, "utf8") : input.fileContent;
   const payload = buildPayload(`@${n.name}`, fileBytes, input.extension);
-  const pubBuf = Buffer.from(n.publicKey, "base64");
-  if (pubBuf.length !== 32) return { ok: false, reason: "bad registry key" };
+  const key = matchKey(n, payload, input.signatureB64);
+  if (!key) return { ok: false, reason: "signature mismatch", status: n.status };
+  if (key.state === "revoked")
+    return { ok: false, reason: `signed with a key @${n.name} revoked on ${key.retiredAt}`, status: n.status, key };
+  return { ok: true, status: n.status, granted: n.status === "granted", key };
+}
+
+export type KeyState = "current" | "earlier" | "revoked";
+export interface KeyMatch {
+  state: KeyState;
+  publicKey: string;
+  addedAt: string;
+  retiredAt?: string;
+}
+
+export interface HistoricKey {
+  publicKey: string;
+  addedAt: string;
+  retiredAt: string;
+  revoked: boolean;
+}
+
+export function keyHistory(name: string): HistoricKey[] {
+  return (
+    getDb()
+      .prepare("SELECT public_key, added_at, retired_at, revoked FROM key_history WHERE name = ? ORDER BY retired_at DESC")
+      .all(name) as { public_key: string; added_at: string; retired_at: string; revoked: number }[]
+  ).map((r) => ({ publicKey: r.public_key, addedAt: r.added_at, retiredAt: r.retired_at, revoked: !!r.revoked }));
+}
+
+/** Verify a raw Ed25519 signature against a base64 public key. */
+export function verifyRaw(publicKeyB64: string, payload: Buffer, signatureB64: string): boolean {
+  const pubBuf = Buffer.from(publicKeyB64, "base64");
+  if (pubBuf.length !== 32) return false;
   try {
     const publicKey = crypto.createPublicKey({ key: wrapEd25519Spki(pubBuf), format: "der", type: "spki" });
-    const ok = crypto.verify(null, payload, publicKey, Buffer.from(input.signatureB64, "base64"));
-    return ok
-      ? { ok: true, status: n.status, granted: n.status === "granted" }
-      : { ok: false, reason: "signature mismatch", status: n.status };
-  } catch (e) {
-    return { ok: false, reason: `verify error: ${(e as Error).message}` };
+    return crypto.verify(null, payload, publicKey, Buffer.from(signatureB64, "base64"));
+  } catch {
+    return false;
   }
+}
+
+/** Which of a name's keys (current first, then retired) made this signature, if any. */
+export function matchKey(n: RegistryName, payload: Buffer, signatureB64: string): KeyMatch | undefined {
+  if (verifyRaw(n.publicKey, payload, signatureB64))
+    return { state: "current", publicKey: n.publicKey, addedAt: n.keyAddedAt };
+  for (const h of keyHistory(n.name))
+    if (verifyRaw(h.publicKey, payload, signatureB64))
+      return { state: h.revoked ? "revoked" : "earlier", publicKey: h.publicKey, addedAt: h.addedAt, retiredAt: h.retiredAt };
+  return undefined;
+}
+
+/** State of a specific public key for a name (used when the key is known up front). */
+export function keyStateOf(n: RegistryName, publicKey: string): KeyMatch | undefined {
+  if (publicKey === n.publicKey) return { state: "current", publicKey, addedAt: n.keyAddedAt };
+  const h = keyHistory(n.name).find((k) => k.publicKey === publicKey);
+  return h ? { state: h.revoked ? "revoked" : "earlier", publicKey, addedAt: h.addedAt, retiredAt: h.retiredAt } : undefined;
 }
 
 function wrapEd25519Pkcs8(raw32: Buffer): Buffer {
@@ -764,21 +848,30 @@ export function signOut(token: string): void {
 /**
  * Replace the signing key with a client-generated one. Clears any legacy
  * plaintext seed, stores the new encrypted backup (if any), and signs out
- * every other session. Old signatures stop verifying.
+ * every other session. The old key moves to key_history: a routine rotation
+ * keeps old signatures valid ("earlier key"); `compromised` revokes them.
  */
 export function rotateKey(
   name: string,
   publicKey: string,
   keyBackup: string | undefined,
   keepToken: string,
+  compromised = false,
 ): { ok: true } | Fail {
-  if (!getName(name)) return fail("not_found", "no registration for that name");
+  const n = getName(name);
+  if (!n) return fail("not_found", "no registration for that name");
   if (!isValidPublicKey(publicKey)) return fail("invalid", "publicKey must be a base64 32-byte Ed25519 public key");
   if (keyBackup !== undefined && !isValidKeyBackup(keyBackup)) return fail("invalid", "malformed keyBackup");
+  if (publicKey === n.publicKey || keyHistory(name).some((k) => k.publicKey === publicKey))
+    return fail("conflict", "that key has already been used for this name");
   const d = getDb();
+  const now = new Date().toISOString();
   d.transaction(() => {
-    d.prepare("UPDATE names SET public_key = ?, key_backup = ?, private_key_seed = NULL WHERE name = ?")
-      .run(publicKey, keyBackup ?? null, name);
+    d.prepare(
+      "INSERT INTO key_history (name, public_key, added_at, retired_at, revoked) VALUES (?, ?, ?, ?, ?)",
+    ).run(name, n.publicKey, n.keyAddedAt, now, compromised ? 1 : 0);
+    d.prepare("UPDATE names SET public_key = ?, key_backup = ?, private_key_seed = NULL, key_added_at = ? WHERE name = ?")
+      .run(publicKey, keyBackup ?? null, now, name);
     d.prepare("DELETE FROM sessions WHERE name = ? AND token != ?").run(name, keepToken);
   })();
   return { ok: true };

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDb, getName, listExtensionsFor } from "@/lib/registry";
+import { getDb, getName, keyHistory, listExtensionsFor } from "@/lib/registry";
 
 /**
  * GET /api/registry?name=jane - public entry: status, public key, extensions.
@@ -29,6 +29,9 @@ export async function GET(req: NextRequest) {
     name: `@${entry.name}`,
     status: entry.status,
     publicKey: entry.publicKey,
+    keyAddedAt: entry.keyAddedAt,
+    // Retired keys: signatures by non-revoked ones still verify as "earlier key".
+    previousKeys: keyHistory(entry.name),
     extensions: listExtensionsFor(entry.name).map((e) => e.ext),
     createdAt: entry.createdAt,
     grantedAt: entry.grantedAt ?? null,

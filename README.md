@@ -70,6 +70,44 @@ npm run admin -- invite 5 "team"
 SEALPOST_VERIFY=off SEALPOST_AUTO_GRANT=1 npm start
 ```
 
+### Signed links
+
+A name can also vouch for URLs. Statements are signed in the browser with the
+same key, stored by the registry, and shown at `/v/<id>`. Anyone can check a
+link at `/links` without an account.
+
+- **Endorse**: "@name vouches for this address" (your site, a real login or
+  download page).
+- **Snapshot**: the server fetches the link once (following redirects, refusing
+  private addresses, 10 MB cap) and the signer signs its SHA-256. Anyone can
+  re-fetch later and see "unchanged" or "changed".
+- URLs are canonicalised first: lowercase host, no fragment, tracking
+  parameters (`utm_*`, `fbclid`, `gclid`, ...) removed, and `user@host`
+  addresses refused. Punycode (lookalike) hosts get a warning.
+- Statements can expire and can be withdrawn. Rotating a key keeps everything
+  signed with the old key valid ("earlier key"); rotating with "my old key was
+  lost or stolen" revokes it, and every file and link it signed shows as
+  untrusted.
+
+Signed text (one field per line, each ending in `\n`):
+
+```
+sealpost-link/v1
+@name
+endorse | snapshot
+https://example.com/download
+2026-12-13T14:30:00.000Z
+<expires or empty>
+<sha256 or empty>
+<note or empty>
+```
+
+For mail filters and browser extensions, `GET /api/links/lookup?url=...` is
+public and CORS-open: it returns every statement about that exact link with a
+fresh verdict (`valid`, `revoked`, `expired`, `key-revoked`, `bad-signature`,
+`signer-gone`), whether it is `vouched`, and how many other signed links exist
+on the same host.
+
 ### Paid grants (Stripe)
 
 Set `SEALPOST_STRIPE_SECRET_KEY`, `SEALPOST_STRIPE_WEBHOOK_SECRET` and
@@ -163,6 +201,11 @@ With `SEALPOST_ADMIN_TOKEN` set, the same actions are available over HTTP:
 - `POST /api/sign`: `{ name, privateKeyB64, content | contentB64, extension? }`, server-side signing for scripts (10 MB cap)
 - `POST /api/billing/checkout`, `POST /api/billing/portal`: signed in, return a Stripe URL
 - `POST /api/billing/webhook`: Stripe events (signature required)
+- `GET /api/links/lookup?url=`: public, CORS-open; statements about a link
+- `GET /api/links/:id`: public; one statement, its signature and a fresh verdict
+- `POST /api/links/:id/check`: public; re-fetch a snapshot and compare
+- `GET|POST /api/links`, `DELETE /api/links/:id`, `POST /api/links/snapshot`: signed in
+- `GET /api/registry?name=` now includes `previousKeys` (retired keys, `revoked` flag)
 - `PUT /api/sign`: verify `{ signer, content | contentB64, signatureB64, extension? }` → `{ ok, status, granted }`
 
 ## Keys
@@ -171,8 +214,10 @@ With `SEALPOST_ADMIN_TOKEN` set, the same actions are available over HTTP:
 - An optional passphrase encrypts a backup (PBKDF2-SHA256, 600k iterations,
   AES-256-GCM) before it leaves the browser. After signing in, the dashboard
   fetches the backup and unlocks it with the passphrase.
-- Lost key and no backup: rotate on the dashboard. Files signed with the old
-  key stop verifying.
+- Lost key and no backup: rotate on the desk. Files and links signed with the
+  old key keep verifying as signed with an earlier key. If the old key may be in
+  someone else's hands, tick "lost or stolen" when rotating: everything it
+  signed then shows as untrusted.
 - Registrations from before 0.2 had their private key stored server-side in
   plaintext. The dashboard prompts those users to encrypt it or remove the
   server copy. `npm run admin -- purge-plaintext-keys` erases all of them at once.

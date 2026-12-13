@@ -135,14 +135,14 @@ export function useKeyring() {
     setState("ready");
   };
 
-  const rotate = async (passphrase: string) => {
+  const rotate = async (passphrase: string, compromised = false) => {
     if (passphrase && passphrase.length < MIN_PASSPHRASE)
       throw new Error(`Use at least ${MIN_PASSPHRASE} characters for the passphrase.`);
     const kp = await generateKeypair();
     const blob = passphrase ? await encryptKeyBackup(kp.privateKeyB64, passphrase) : undefined;
     const { res, data } = await jsonFetch("/api/auth/rotate-key", {
       method: "POST",
-      body: JSON.stringify({ publicKey: kp.publicKeyB64, ...(blob ? { keyBackup: blob } : {}) }),
+      body: JSON.stringify({ publicKey: kp.publicKeyB64, compromised, ...(blob ? { keyBackup: blob } : {}) }),
     });
     if (!res.ok) throw new Error(data.error ?? "Rotation failed.");
     setPrivateKey(kp.privateKeyB64);

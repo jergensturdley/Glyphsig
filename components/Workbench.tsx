@@ -6,6 +6,7 @@ import { useInstanceConfig } from "@/lib/use-instance-config";
 import KeyStrip from "@/components/KeyStrip";
 import GrantBar from "@/components/GrantBar";
 import Desk from "@/components/Desk";
+import LinkSigner from "@/components/LinkSigner";
 import SignIn from "@/components/SignIn";
 import SignupGate, { type ClaimDone } from "@/components/SignupGate";
 
@@ -52,6 +53,7 @@ export default function Workbench() {
           <KeyStrip k={k} onSignIn={showSignIn} />
           <GrantBar k={k} cfg={cfg} />
           <Desk k={k} onNeedKey={onNeedKey} />
+          <LinkSigner k={k} />
         </div>
       </section>
 

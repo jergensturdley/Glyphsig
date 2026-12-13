@@ -173,6 +173,13 @@ export async function signFile(
   };
 }
 
+/** Sign UTF-8 text (a link statement) with a base64 Ed25519 private key. */
+export async function signText(privateKeyB64: string, text: string): Promise<string> {
+  const key = await importSigningKey(privateKeyB64);
+  const sig = await crypto.subtle.sign("Ed25519", key, new TextEncoder().encode(text) as BufferSource);
+  return bytesToB64(new Uint8Array(sig));
+}
+
 /** Verify a signature against a base64 public key. Offline, no server. */
 export async function verifyFile(
   signer: string,

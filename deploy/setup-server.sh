@@ -9,10 +9,18 @@
 set -euo pipefail
 
 DOMAIN="${1:?usage: setup-server.sh <domain> <acme-email>}"
-ACME_EMAIL="${2:?usage: setup-server.sh <domain> <acme-email>}"
+ACME_EMAIL="${2:-}"   # optional; Let's Encrypt expiry notices
 [ "$(id -u)" -eq 0 ] || { echo "run as root" >&2; exit 1; }
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 export DEBIAN_FRONTEND=noninteractive
+
+# Small boxes (1 GB) cannot run `next build` in RAM alone.
+if [ "$(awk '/MemTotal/{print $2}' /proc/meminfo)" -lt 1900000 ] && ! swapon --show | grep -q .; then
+  echo "==> 2G swapfile (low memory)"
+  fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile
+  grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+  sysctl -q vm.swappiness=10 && echo 'vm.swappiness=10' > /etc/sysctl.d/99-sealpost.conf
+fi
 
 echo "==> packages"
 apt-get update -qq
@@ -57,7 +65,11 @@ systemctl enable --now sealpost-backup.timer >/dev/null
 systemctl enable sealpost.service >/dev/null
 
 echo "==> caddy site"
-sed -e "s|{DOMAIN}|$DOMAIN|" -e "s|{ACME_EMAIL}|$ACME_EMAIL|" "$HERE/Caddyfile" > /etc/caddy/Caddyfile
+if [ -n "$ACME_EMAIL" ]; then
+  sed -e "s|{DOMAIN}|$DOMAIN|" -e "s|{ACME_EMAIL}|$ACME_EMAIL|" "$HERE/Caddyfile" > /etc/caddy/Caddyfile
+else
+  sed -e "s|{DOMAIN}|$DOMAIN|" -e '/^{$/,/^}$/d' "$HERE/Caddyfile" > /etc/caddy/Caddyfile
+fi
 systemctl reload caddy 2>/dev/null || systemctl restart caddy
 
 if command -v ufw >/dev/null; then

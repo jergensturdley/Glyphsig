@@ -11,9 +11,9 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 if [ "${1:-}" = "setup" ]; then
-  HOST="${2:?usage: deploy/deploy.sh setup <user@host> <domain> <acme-email>}"
+  HOST="${2:?usage: deploy/deploy.sh setup <user@host> <domain> [acme-email]}"
   tar -czf - deploy | ssh "$HOST" "rm -rf /root/sealpost-deploy && mkdir -p /root/sealpost-deploy && tar -xzf - -C /root/sealpost-deploy --strip-components=1"
-  ssh "$HOST" bash /root/sealpost-deploy/setup-server.sh "${3:?domain}" "${4:?acme email}"
+  ssh "$HOST" bash /root/sealpost-deploy/setup-server.sh "${3:?domain}" "${4:-}"
   exit 0
 fi
 

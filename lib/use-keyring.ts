@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   decryptKeyBackup,
   encryptKeyBackup,
@@ -15,6 +15,9 @@ export interface SessionReg {
   status: string;
   publicKey: string;
   holdId: string;
+  grantSource: string | null;
+  paidUntil: string | null;
+  hasBilling: boolean;
 }
 
 /**
@@ -45,8 +48,18 @@ export function useKeyring() {
   const [backup, setBackup] = useState<string | null>(null);
   const [hasBackup, setHasBackup] = useState(false);
   const [newKey, setNewKey] = useState<string | null>(null);
+  // Latest key in hand, so a sign-in after claiming keeps it.
+  const keyRef = useRef("");
+  useEffect(() => {
+    keyRef.current = privateKey;
+  }, [privateKey]);
 
-  const loadMaterial = useCallback(async () => {
+  const loadMaterial = useCallback(async (publicKey: string) => {
+    const held = keyRef.current;
+    if (held && (await publicKeyFromPrivate(held).catch(() => "")) === publicKey) {
+      setState("ready");
+      return;
+    }
     const { res, data } = await jsonFetch("/api/auth/recover-key");
     if (res.ok && data.keyBackup) {
       setBackup(data.keyBackup);
@@ -64,18 +77,16 @@ export function useKeyring() {
       const { data } = await jsonFetch("/api/auth/session");
       if (!data.session) {
         setSession(null);
-        setState(privateKey ? "ready" : "out");
+        setState(keyRef.current ? "ready" : "out");
         return;
       }
       setSession(data.session);
       const reg = await jsonFetch(`/api/registry?name=${encodeURIComponent(data.session.name)}`);
       setExtensions(Array.isArray(reg.data.extensions) ? reg.data.extensions : []);
-      await loadMaterial();
+      await loadMaterial(data.session.publicKey);
     } catch {
       setState("out");
     }
-    // privateKey intentionally not a dependency: refresh runs on sign-in events
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadMaterial]);
 
   useEffect(() => {

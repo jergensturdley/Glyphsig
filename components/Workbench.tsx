@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from "react";
 import { useKeyring } from "@/lib/use-keyring";
 import { useInstanceConfig } from "@/lib/use-instance-config";
 import KeyStrip from "@/components/KeyStrip";
+import GrantBar from "@/components/GrantBar";
 import Desk from "@/components/Desk";
 import SignIn from "@/components/SignIn";
 import SignupGate, { type ClaimDone } from "@/components/SignupGate";
@@ -49,6 +50,7 @@ export default function Workbench() {
         </p>
         <div className="mt-8 grid gap-3">
           <KeyStrip k={k} onSignIn={showSignIn} />
+          <GrantBar k={k} cfg={cfg} />
           <Desk k={k} onNeedKey={onNeedKey} />
         </div>
       </section>

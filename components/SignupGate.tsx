@@ -222,7 +222,12 @@ export default function SignupGate({
           </p>
         </div>
         {status !== "granted" && (
-          <p className="hint">A held name can sign right away. The registry grants ownership separately.</p>
+          <p className="hint">
+            A held name can sign right away.{" "}
+            {cfg?.billing
+              ? `You can get it granted${cfg.billing.priceLabel ? ` for ${cfg.billing.priceLabel}` : ""} from the desk.`
+              : "The registry grants ownership separately."}
+          </p>
         )}
         <button
           type="button"

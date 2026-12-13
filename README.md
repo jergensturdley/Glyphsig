@@ -70,6 +70,51 @@ npm run admin -- invite 5 "team"
 SEALPOST_VERIFY=off SEALPOST_AUTO_GRANT=1 npm start
 ```
 
+### Paid grants (Stripe)
+
+Set `SEALPOST_STRIPE_SECRET_KEY`, `SEALPOST_STRIPE_WEBHOOK_SECRET` and
+`SEALPOST_STRIPE_PRICE_ID` (a recurring price, e.g. $12/year) to charge for
+grants. Claiming a name and signing stay free; a held name gets a
+**Get granted** button that opens Stripe Checkout.
+
+- In Stripe, create the product and yearly price, then a webhook endpoint at
+  `https://<your-domain>/api/billing/webhook` for
+  `checkout.session.completed`, `customer.subscription.updated` and
+  `customer.subscription.deleted`. Turn on the customer portal so people can
+  update cards and cancel.
+- Payment grants the name. A canceled or unpaid subscription returns it to
+  `held`; `past_due` keeps the grant while Stripe retries the card.
+- Grants made by `npm run admin -- grant` are free and never touched by billing.
+  `revoke` takes any grant back.
+- Billing overrides `SEALPOST_AUTO_GRANT`. Set `SEALPOST_PUBLIC_URL` so Stripe
+  returns buyers to the right host. `SEALPOST_PRICE_LABEL` is the text on the button.
+- Webhooks are signature-checked, deduplicated by event id, and retried by
+  Stripe if processing fails.
+
+### Deploy to a VPS
+
+`deploy/` targets a fresh Ubuntu 24.04 or Debian 12 server (2 GB RAM or more,
+since it builds on the box): Node 24, Caddy for HTTPS, systemd, nightly
+SQLite backups.
+
+```bash
+# once: installs everything and writes /etc/sealpost.env with a random admin token
+deploy/deploy.sh setup root@203.0.113.7 sealpost.example.com you@example.com
+# point DNS at the server, edit /etc/sealpost.env (SMTP, Stripe), then ship HEAD:
+deploy/deploy.sh root@203.0.113.7
+```
+
+Each deploy builds into a new release directory, switches `current`,
+restarts, health-checks `/api/config`, and rolls back automatically if the
+check fails. The last three releases are kept.
+
+On the server:
+
+- `sealpost-admin list` (or any admin command) runs with the service's settings
+- `journalctl -u sealpost -f` shows logs, and the codes in `console` mode
+- backups: `/var/lib/sealpost/backups`, 14 kept, integrity-checked. Copy them
+  off the box too.
+
 Rate limits are in-memory and per process. `next start` does not expose the
 client IP, so without a reverse proxy and `SEALPOST_TRUST_PROXY=1` all
 visitors share one (larger) bucket; per-name limits still apply. Session
@@ -83,7 +128,8 @@ The CLI works directly on the database: no token, no running server.
 ```
 npm run admin -- list [pending|held|granted]
 npm run admin -- verify <name>        # approve a pending signup without its code
-npm run admin -- grant <name>         # held -> granted
+npm run admin -- grant <name>         # held -> granted (free)
+npm run admin -- revoke <name>        # granted -> held
 npm run admin -- release <name>       # delete it and free its extensions
 npm run admin -- invite [count] [note]
 npm run admin -- invites
@@ -96,7 +142,7 @@ npm run admin -- config
 With `SEALPOST_ADMIN_TOKEN` set, the same actions are available over HTTP:
 
 - `GET /api/admin/names[?status=]`
-- `POST /api/admin/names` with `{ action: "verify" | "grant" | "release", name }`
+- `POST /api/admin/names` with `{ action: "verify" | "grant" | "revoke" | "release", name }`
 - `GET /api/admin/invites`, `POST /api/admin/invites` with `{ count?, note? }`, `DELETE /api/admin/invites` with `{ code }`
 
 ## API
@@ -115,6 +161,8 @@ With `SEALPOST_ADMIN_TOKEN` set, the same actions are available over HTTP:
 - `GET /api/registry` / `GET /api/registry?name=<name>`: counts / single entry with public key and extensions
 - `GET /api/extensions?ext=<ext>`: extension ownership; POST checks claimability
 - `POST /api/sign`: `{ name, privateKeyB64, content | contentB64, extension? }`, server-side signing for scripts (10 MB cap)
+- `POST /api/billing/checkout`, `POST /api/billing/portal`: signed in, return a Stripe URL
+- `POST /api/billing/webhook`: Stripe events (signature required)
 - `PUT /api/sign`: verify `{ signer, content | contentB64, signatureB64, extension? }` → `{ ok, status, granted }`
 
 ## Keys

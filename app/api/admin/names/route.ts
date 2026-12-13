@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { adminVerify, grant, listExtensionsFor, listNames, release, type HoldStatus } from "@/lib/registry";
+import { adminVerify, grant, listExtensionsFor, listNames, release, revokeGrant, type HoldStatus } from "@/lib/registry";
 import { bad, readBody, requireAdmin, str } from "@/lib/http";
 import { failResponse } from "@/lib/errors";
 
@@ -17,12 +17,14 @@ export async function GET(req: NextRequest) {
       emailVerifiedAt: n.emailVerifiedAt ?? null,
       createdAt: n.createdAt,
       grantedAt: n.grantedAt ?? null,
+      grantSource: n.grantSource ?? null,
+      paidUntil: n.paidUntil ?? null,
       extensions: listExtensionsFor(n.name).map((e) => e.ext),
     })),
   });
 }
 
-/** POST /api/admin/names { action: "verify" | "grant" | "release", name } */
+/** POST /api/admin/names { action: "verify" | "grant" | "revoke" | "release", name } */
 export async function POST(req: NextRequest) {
   const deny = requireAdmin(req);
   if (deny) return deny;
@@ -31,8 +33,8 @@ export async function POST(req: NextRequest) {
   const action = str(body, "action");
   const name = str(body, "name")?.replace(/^@/, "").toLowerCase();
   if (!name) return bad("name required");
-  const fn = { verify: adminVerify, grant, release }[action ?? ""];
-  if (!fn) return bad("action must be verify, grant or release");
+  const fn = { verify: adminVerify, grant, revoke: revokeGrant, release }[action ?? ""];
+  if (!fn) return bad("action must be verify, grant, revoke or release");
   const r = fn(name);
   if (!r.ok) return failResponse(r);
   return NextResponse.json({ ...r, action, name });

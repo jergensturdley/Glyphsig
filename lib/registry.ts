@@ -45,6 +45,10 @@ export interface RegistryName {
   grantedAt?: string;
   emailVerifiedAt?: string;
   publicKey: string; // base64 raw Ed25519 public key (32 bytes)
+  grantSource?: "admin" | "auto" | "billing";
+  stripeCustomer?: string;
+  stripeSubscription?: string;
+  paidUntil?: string;
 }
 
 export interface RegistryExtension {
@@ -122,6 +126,17 @@ export function getDb(): Database.Database {
   if (!cols.has("private_key_seed")) db.exec("ALTER TABLE names ADD COLUMN private_key_seed TEXT");
   if (!cols.has("email_verified_at")) db.exec("ALTER TABLE names ADD COLUMN email_verified_at TEXT");
   if (!cols.has("key_backup")) db.exec("ALTER TABLE names ADD COLUMN key_backup TEXT");
+  // grant_source: admin | auto | billing. Only billing grants are revoked by billing events.
+  for (const c of ["grant_source", "stripe_customer", "stripe_subscription", "paid_until"])
+    if (!cols.has(c)) db.exec(`ALTER TABLE names ADD COLUMN ${c} TEXT`);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS billing_events (
+      id          TEXT PRIMARY KEY,
+      type        TEXT NOT NULL,
+      received_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_names_sub ON names(stripe_subscription);
+  `);
   return db;
 }
 
@@ -187,6 +202,10 @@ function rowToName(row: Record<string, string> | undefined): RegistryName | unde
     grantedAt: row.granted_at || undefined,
     emailVerifiedAt: row.email_verified_at || undefined,
     publicKey: row.public_key,
+    grantSource: (row.grant_source || undefined) as RegistryName["grantSource"],
+    stripeCustomer: row.stripe_customer || undefined,
+    stripeSubscription: row.stripe_subscription || undefined,
+    paidUntil: row.paid_until || undefined,
   };
 }
 
@@ -349,8 +368,10 @@ export interface ReserveOk {
   verificationCode?: string;
 }
 
+/** Status a name gets once verified. Billing turns auto-grant off: payment grants. */
 function activeStatus(): HoldStatus {
-  return getConfig().autoGrant ? "granted" : "held";
+  const c = getConfig();
+  return c.autoGrant && !c.billing ? "granted" : "held";
 }
 
 export function reserve(input: ReserveInput): ReserveOk | Fail {
@@ -401,10 +422,11 @@ export function reserve(input: ReserveInput): ReserveOk | Fail {
     const now = new Date().toISOString();
     d.prepare(
       `INSERT INTO names (name, klass, status, email, company_size, hold_id, created_at,
-         granted_at, email_verified_at, public_key, key_backup)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+         granted_at, email_verified_at, public_key, key_backup, grant_source)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
     ).run(name, klass, status, email, input.companySize ?? null, holdId, now,
-      status === "granted" ? now : null, publicKey, input.keyBackup ?? null);
+      status === "granted" ? now : null, publicKey, input.keyBackup ?? null,
+      status === "granted" ? "auto" : null);
     const insExt = d.prepare("INSERT INTO extensions (ext, owner, price, created_at) VALUES (?, ?, 0, ?)");
     for (const e of exts) insExt.run(e, name, now);
     return {
@@ -427,10 +449,11 @@ function activate(name: string): HoldStatus {
   getDb()
     .prepare(
       `UPDATE names SET status = ?, email_verified_at = ?,
-         granted_at = CASE WHEN ? = 'granted' THEN ? ELSE granted_at END
+         granted_at = CASE WHEN ? = 'granted' THEN ? ELSE granted_at END,
+         grant_source = CASE WHEN ? = 'granted' THEN 'auto' ELSE grant_source END
        WHERE name = ?`,
     )
-    .run(status, now, status, now, name);
+    .run(status, now, status, now, status, name);
   return status;
 }
 
@@ -467,9 +490,77 @@ export function grant(name: string): { ok: true } | Fail {
   if (n.status === "granted") return fail("conflict", "already granted");
   if (n.status === "pending") return fail("conflict", "email not verified yet");
   getDb()
-    .prepare("UPDATE names SET status = 'granted', granted_at = ? WHERE name = ?")
+    .prepare("UPDATE names SET status = 'granted', granted_at = ?, grant_source = 'admin' WHERE name = ?")
     .run(new Date().toISOString(), name);
   return { ok: true };
+}
+
+/** Admin: take a grant back (granted -> held). */
+export function revokeGrant(name: string): { ok: true } | Fail {
+  const n = getName(name);
+  if (!n) return fail("not_found", "no hold for that name");
+  if (n.status !== "granted") return fail("conflict", "not granted");
+  getDb()
+    .prepare("UPDATE names SET status = 'held', granted_at = NULL, grant_source = NULL WHERE name = ?")
+    .run(name);
+  return { ok: true };
+}
+
+// ---------- billing ----------
+
+/** Subscription states that keep a paid name granted (past_due = Stripe is retrying). */
+const PAID_STATES = new Set(["active", "trialing", "past_due"]);
+
+export function billingEventSeen(id: string): boolean {
+  return !!getDb().prepare("SELECT 1 FROM billing_events WHERE id = ?").get(id);
+}
+
+/** Record a processed Stripe event id (after handling, so failures get retried). */
+export function recordBillingEvent(id: string, type: string): void {
+  getDb()
+    .prepare("INSERT OR IGNORE INTO billing_events (id, type, received_at) VALUES (?, ?, ?)")
+    .run(id, type, new Date().toISOString());
+}
+
+export function findNameBySubscription(subscriptionId: string): RegistryName | undefined {
+  return rowToName(
+    getDb().prepare("SELECT * FROM names WHERE stripe_subscription = ?").get(subscriptionId) as
+      | Record<string, string>
+      | undefined,
+  );
+}
+
+/**
+ * Apply a subscription's state to its name. Paid states grant; anything else
+ * (canceled, unpaid, incomplete_expired) returns a billing grant to held.
+ * Admin grants are never revoked here.
+ */
+export function applySubscription(
+  name: string,
+  sub: { id: string; customer: string; status: string; currentPeriodEnd?: number },
+): { ok: true; status: HoldStatus } | Fail {
+  const n = getName(name);
+  if (!n) return fail("not_found", "no such name");
+  if (n.status === "pending") return fail("conflict", "email not verified yet");
+  const paid = PAID_STATES.has(sub.status);
+  const until = sub.currentPeriodEnd ? new Date(sub.currentPeriodEnd * 1000).toISOString() : null;
+  const now = new Date().toISOString();
+  const d = getDb();
+  d.prepare("UPDATE names SET stripe_customer = ?, stripe_subscription = ?, paid_until = ? WHERE name = ?").run(
+    sub.customer,
+    sub.id,
+    until,
+    name,
+  );
+  if (paid && n.status !== "granted") {
+    d.prepare("UPDATE names SET status = 'granted', granted_at = ?, grant_source = 'billing' WHERE name = ?").run(now, name);
+    return { ok: true, status: "granted" };
+  }
+  if (!paid && n.status === "granted" && n.grantSource === "billing") {
+    d.prepare("UPDATE names SET status = 'held', granted_at = NULL, grant_source = NULL WHERE name = ?").run(name);
+    return { ok: true, status: "held" };
+  }
+  return { ok: true, status: getName(name)!.status };
 }
 
 /** Release a name: it becomes available again and its extensions are freed. */

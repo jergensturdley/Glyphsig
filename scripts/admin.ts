@@ -9,6 +9,7 @@ import {
   createInvite,
   dbPath,
   getKeyMaterial,
+  getName,
   grant,
   listExtensionsFor,
   listInvites,
@@ -16,6 +17,7 @@ import {
   purgeExpiredPending,
   purgePlaintextSeeds,
   release,
+  revokeGrant,
   revokeInvite,
   type HoldStatus,
 } from "../lib/registry.ts";
@@ -25,7 +27,8 @@ const HELP = `sealpost admin
 
   list [pending|held|granted]   registrations (with email and verification)
   verify <name>                 approve a pending signup without its code
-  grant <name>                  held -> granted
+  grant <name>                  held -> granted (free, never revoked by billing)
+  revoke <name>                 granted -> held
   release <name>                delete a registration and free its extensions
   invite [count] [note...]      mint single-use invite codes
   invites                       list invite codes
@@ -59,6 +62,8 @@ switch (cmd) {
       verified: n.emailVerifiedAt ? "yes" : "no",
       created: n.createdAt.slice(0, 19).replace("T", " "),
       exts: listExtensionsFor(n.name).map((e) => e.ext).join(","),
+      grant: n.grantSource ?? "",
+      paidUntil: n.paidUntil?.slice(0, 10) ?? "",
       legacyKey: getKeyMaterial(n.name).legacySeed ? "PLAINTEXT" : "",
     }));
     if (rows.length) console.table(rows);
@@ -71,9 +76,16 @@ switch (cmd) {
   case "grant":
     result(grant(arg), `@${arg} granted`);
     break;
-  case "release":
+  case "revoke":
+    result(revokeGrant(arg), `@${arg} back to held`);
+    break;
+  case "release": {
+    const n = getName(arg);
+    if (n?.stripeSubscription && n.paidUntil && n.paidUntil > new Date().toISOString())
+      console.error(`warning: @${arg} has a paid Stripe subscription (${n.stripeSubscription}); cancel it in Stripe.`);
     result(release(arg), `@${arg} released`);
     break;
+  }
   case "invite": {
     const n = Number(rest[0]);
     const count = Number.isInteger(n) && n > 0 ? Math.min(n, 100) : 1;
@@ -97,7 +109,15 @@ switch (cmd) {
     out(`erased ${purgePlaintextSeeds()} plaintext keys`);
     break;
   case "config":
-    out({ db: dbPath(), ...getConfig(), adminToken: getConfig().adminToken ? "(set)" : "(unset)", smtpUrl: getConfig().smtpUrl ? "(set)" : "(unset)" });
+    out({
+      db: dbPath(),
+      ...getConfig(),
+      adminToken: getConfig().adminToken ? "(set)" : "(unset)",
+      smtpUrl: getConfig().smtpUrl ? "(set)" : "(unset)",
+      billing: getConfig().billing
+        ? { priceId: getConfig().billing!.priceId, priceLabel: getConfig().billing!.priceLabel, keys: "(set)" }
+        : "(off)",
+    });
     break;
   default:
     out(HELP);

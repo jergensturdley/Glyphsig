@@ -22,6 +22,9 @@ export async function GET(req: NextRequest) {
       status: s.reg.status,
       publicKey: s.reg.publicKey,
       holdId: s.reg.holdId,
+      grantSource: s.reg.grantSource ?? null,
+      paidUntil: s.reg.paidUntil ?? null,
+      hasBilling: !!s.reg.stripeCustomer,
     },
   });
 }

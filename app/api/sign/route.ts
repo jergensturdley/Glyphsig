@@ -1,92 +1,69 @@
 import { NextRequest, NextResponse } from "next/server";
-import { sign, verify, type VerifyInput } from "@/lib/registry";
+import { sign, SignError, verify } from "@/lib/registry";
+import { bad, readBody, str, type Body } from "@/lib/http";
+
+const MAX_CONTENT_BYTES = 10 * 1024 * 1024;
+
+function content(body: Body): Buffer | NextResponse {
+  const b64 = body.contentB64;
+  const text = body.content;
+  if (b64 !== undefined && typeof b64 !== "string") return bad("contentB64 must be a string");
+  if (text !== undefined && typeof text !== "string") return bad("content must be a string");
+  if (typeof b64 === "string" && !/^[A-Za-z0-9+/]*={0,2}$/.test(b64)) return bad("contentB64 is not valid base64");
+  const buf = typeof b64 === "string" ? Buffer.from(b64, "base64") : Buffer.from(text ?? "", "utf8");
+  if (buf.length > MAX_CONTENT_BYTES) return bad("content too large; sign locally with the dashboard or CLI", 413);
+  return buf;
+}
+
+function extension(body: Body): string | undefined | NextResponse {
+  const e = body.extension;
+  if (e === undefined || e === null || e === "") return undefined;
+  if (typeof e !== "string") return bad("extension must be a string");
+  return e.toLowerCase().replace(/^\./, "");
+}
 
 /**
- * POST /api/sign
- * { name, privateKeyB64, content (text) | contentB64, extension? }
- * Signs file content with the registry key for @name.
- * Returns the SignatureRecord (signature, signer, extension, sha256).
+ * POST /api/sign { name, privateKeyB64, content | contentB64, extension? }
+ * Server-side signing for scripts. The key crosses the network; prefer the
+ * dashboard or client/sealpost.js, which sign locally.
  */
 export async function POST(req: NextRequest) {
-  let body: {
-    name?: string;
-    privateKeyB64?: string;
-    content?: string;
-    contentB64?: string;
-    extension?: string;
-  };
+  const body = await readBody(req);
+  if (body instanceof NextResponse) return body;
+  const name = str(body, "name")?.toLowerCase().replace(/^@/, "");
+  const privateKeyB64 = str(body, "privateKeyB64");
+  if (!name || !privateKeyB64) return bad("name and privateKeyB64 required");
+  const fileContent = content(body);
+  if (fileContent instanceof NextResponse) return fileContent;
+  const ext = extension(body);
+  if (ext instanceof NextResponse) return ext;
   try {
-    body = (await req.json()) as typeof body;
-  } catch {
-    return NextResponse.json({ error: "invalid json" }, { status: 400 });
-  }
-  const name = (body.name ?? "").toLowerCase().replace(/^@/, "");
-  if (!name || !body.privateKeyB64) {
-    return NextResponse.json(
-      { error: "name and privateKeyB64 required" },
-      { status: 400 },
-    );
-  }
-  let fileContent: Buffer;
-  try {
-    fileContent = body.contentB64
-      ? Buffer.from(body.contentB64, "base64")
-      : Buffer.from(body.content ?? "", "utf8");
-  } catch {
-    return NextResponse.json({ error: "invalid content" }, { status: 400 });
-  }
-  try {
-    const record = sign({
-      name,
-      privateKeyB64: body.privateKeyB64,
-      fileContent,
-      extension: body.extension?.toLowerCase(),
-    });
-    return NextResponse.json(record);
+    return NextResponse.json(sign({ name, privateKeyB64, fileContent, extension: ext }));
   } catch (e) {
-    return NextResponse.json({ error: (e as Error).message }, { status: 409 });
+    if (e instanceof SignError) {
+      const status = { invalid: 400, forbidden: 403, not_found: 404, conflict: 409 }[e.code];
+      return bad(e.message, status);
+    }
+    return bad("could not sign with that key", 400);
   }
 }
 
 /**
- * POST /api/verify
- * { signer, content | contentB64, signatureB64, extension? }
- * Verifies against the registry public key for @signer.
+ * PUT /api/sign { signer, content | contentB64, signatureB64, extension? }
+ * Verifies against the registry's current public key for @signer.
+ * ok=true means the signature is valid; `granted` says whether the name's
+ * ownership has been granted (a hold is not ownership).
  */
 export async function PUT(req: NextRequest) {
-  return handleVerify(req);
-}
-
-export async function GET(req: NextRequest) {
-  return handleVerify(req);
-}
-
-async function handleVerify(req: NextRequest) {
-  let body: VerifyInput & { contentB64?: string; content?: string };
-  try {
-    body = (await req.json()) as VerifyInput & { contentB64?: string; content?: string };
-  } catch {
-    return NextResponse.json({ error: "invalid json" }, { status: 400 });
-  }
-  if (!body.signer || !body.signatureB64) {
-    return NextResponse.json(
-      { error: "signer and signatureB64 required" },
-      { status: 400 },
-    );
-  }
-  let fileContent: Buffer;
-  try {
-    fileContent = body.contentB64
-      ? Buffer.from(body.contentB64, "base64")
-      : Buffer.from(body.content ?? "", "utf8");
-  } catch {
-    return NextResponse.json({ error: "invalid content" }, { status: 400 });
-  }
-  const result = verify({
-    signer: body.signer,
-    fileContent,
-    signatureB64: body.signatureB64,
-    extension: body.extension?.toLowerCase(),
-  });
+  const body = await readBody(req);
+  if (body instanceof NextResponse) return body;
+  const signer = str(body, "signer");
+  const signatureB64 = str(body, "signatureB64");
+  if (!signer || !signatureB64) return bad("signer and signatureB64 required");
+  const fileContent = content(body);
+  if (fileContent instanceof NextResponse) return fileContent;
+  const ext = extension(body);
+  if (ext instanceof NextResponse) return ext;
+  const result = verify({ signer, fileContent, signatureB64, extension: ext });
   return NextResponse.json(result, { status: result.ok ? 200 : 422 });
 }

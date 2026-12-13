@@ -1,32 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
-import {
-  getSessionByToken,
-  rotateKey,
-  SESSION_COOKIE,
-} from "@/lib/registry";
+import { rotateKey } from "@/lib/registry";
+import { bad, readBody, str } from "@/lib/http";
+import { failResponse } from "@/lib/errors";
+import { crossOrigin, currentSession, notSignedIn } from "@/lib/session";
 
 /**
- * Rotate the signing key for the signed-in registration.
- * Generates a fresh keypair, updates the registry, and returns the new
- * private key (shown once — store it). Works even for legacy registrations
- * that have no recoverable seed.
+ * POST /api/auth/rotate-key { publicKey, keyBackup? } (signed in)
+ * Registers a new client-generated public key. Signs out other sessions.
+ * Signatures made with the previous key stop verifying.
  */
 export async function POST(req: NextRequest) {
-  const token = req.cookies.get(SESSION_COOKIE)?.value;
-  if (!token)
-    return NextResponse.json({ error: "not signed in" }, { status: 401 });
-  const reg = getSessionByToken(token);
-  if (!reg)
-    return NextResponse.json({ error: "not signed in" }, { status: 401 });
-
-  const result = rotateKey(reg.name);
-  if ("error" in result)
-    return NextResponse.json({ error: result.error }, { status: 404 });
-
-  return NextResponse.json({
-    ok: true,
-    name: reg.name,
-    privateKeyB64: result.privateKey,
-    note: "Store this now — it is shown once. Old signatures stop verifying.",
-  });
+  if (crossOrigin(req)) return bad("cross-origin request", 403);
+  const s = currentSession(req);
+  if (!s) return notSignedIn();
+  const body = await readBody(req);
+  if (body instanceof NextResponse) return body;
+  const publicKey = str(body, "publicKey");
+  if (!publicKey) return bad("publicKey required");
+  if (body.keyBackup !== undefined && typeof body.keyBackup !== "string") return bad("keyBackup must be a string");
+  const r = rotateKey(s.reg.name, publicKey, str(body, "keyBackup"), s.token);
+  if (!r.ok) return failResponse(r);
+  return NextResponse.json({ ok: true, name: s.reg.name, publicKey });
 }

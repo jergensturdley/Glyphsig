@@ -2,16 +2,18 @@
 
 Name registry and Ed25519 file signing. Apache-2.0.
 
-Sign up places a hold on a @name (letters, numbers, hyphens, 3–30 chars),
-mints an Ed25519 keypair whose private key is shown once, and records
-optional custom file extensions you can sign files with. One owner per
-extension.
+Signing up claims a @name (letters, numbers and single hyphens, 3-30 chars)
+and records optional custom file extensions you can sign files with. One owner
+per extension. The signing keypair is generated in your browser; the registry
+stores only the public key, plus an optional copy of the private key encrypted
+with a passphrase it never sees.
 
 ## Stack
 
 - Next.js 16 (App Router), React 19, TypeScript, Tailwind v4
 - SQLite via better-sqlite3 (`data/registry.db`, gitignored; relocate with `SEALPOST_DB`)
-- Ed25519 from node crypto — no third-party services, no analytics, no tracking
+- Ed25519 from node crypto and WebCrypto. No third-party services, no analytics, no tracking
+- nodemailer, only loaded when SMTP verification is on
 
 ## Run
 
@@ -19,34 +21,113 @@ extension.
 npm install
 npm run dev     # http://localhost:3000
 npm run build && npm start
+npm test        # registry, auth and crypto tests
 ```
+
+## Self-hosting
+
+All settings are environment variables, read at request time.
+
+| Variable | Values | Default |
+| --- | --- | --- |
+| `SEALPOST_VERIFY` | `smtp`, `console`, `off` | `smtp` if `SEALPOST_SMTP_URL` is set, else `console` |
+| `SEALPOST_SMTP_URL` | `smtp://user:pass@host:587`, `smtps://user:pass@host:465` | unset |
+| `SEALPOST_MAIL_FROM` | From address | `Sealpost <no-reply@localhost>` |
+| `SEALPOST_REGISTRATION` | `open`, `invite`, `closed` | `open` |
+| `SEALPOST_AUTO_GRANT` | `1` grants a name as soon as its email is verified | off |
+| `SEALPOST_ADMIN_TOKEN` | enables `/api/admin/*` with `Authorization: Bearer <token>` | unset (admin API off) |
+| `SEALPOST_TRUST_PROXY` | `1` reads client IP and scheme from `X-Forwarded-*` | off |
+| `SEALPOST_DB` | SQLite path | `data/registry.db` |
+
+### Account verification modes
+
+Every signup and sign-in proves control of the email with a 6-digit code
+(10 minute expiry, 5 attempts) unless verification is off. Unverified signups
+stay `pending`, can't sign, and are dropped after 30 minutes.
+
+- **`smtp`** (public instances): codes are emailed. If the mail server
+  rejects a signup code, the signup is rolled back.
+- **`console`** (private instances without mail): codes are printed to the
+  server log. The operator passes them on, or skips the code with
+  `npm run admin -- verify <name>`.
+- **`off`** (single user or fully trusted LAN): name and email are enough to
+  sign in. Anyone who knows a user's email can take that account, and the
+  server logs a warning at startup.
+
+Typical setups:
+
+```bash
+# Public registry
+SEALPOST_SMTP_URL=smtps://sealpost:secret@mail.example.com:465 \
+SEALPOST_MAIL_FROM="Sealpost <registry@example.com>" \
+SEALPOST_TRUST_PROXY=1 npm start
+
+# Private team instance, no mail server, invite-only, names granted on verify
+SEALPOST_VERIFY=console SEALPOST_REGISTRATION=invite SEALPOST_AUTO_GRANT=1 npm start
+npm run admin -- invite 5 "team"
+
+# Just me, on my own machine
+SEALPOST_VERIFY=off SEALPOST_AUTO_GRANT=1 npm start
+```
+
+Rate limits are in-memory and per process. `next start` does not expose the
+client IP, so without a reverse proxy and `SEALPOST_TRUST_PROXY=1` all
+visitors share one (larger) bucket; per-name limits still apply. Session
+cookies are marked `Secure` when the request arrived over HTTPS, so plain-HTTP
+LAN instances work.
+
+### Admin
+
+The CLI works directly on the database: no token, no running server.
+
+```
+npm run admin -- list [pending|held|granted]
+npm run admin -- verify <name>        # approve a pending signup without its code
+npm run admin -- grant <name>         # held -> granted
+npm run admin -- release <name>       # delete it and free its extensions
+npm run admin -- invite [count] [note]
+npm run admin -- invites
+npm run admin -- revoke-invite <code>
+npm run admin -- purge-pending
+npm run admin -- purge-plaintext-keys # erase pre-0.2 server-stored keys
+npm run admin -- config
+```
+
+With `SEALPOST_ADMIN_TOKEN` set, the same actions are available over HTTP:
+
+- `GET /api/admin/names[?status=]`
+- `POST /api/admin/names` with `{ action: "verify" | "grant" | "release", name }`
+- `GET /api/admin/invites`, `POST /api/admin/invites` with `{ count?, note? }`, `DELETE /api/admin/invites` with `{ code }`
 
 ## API
 
-- `GET /api/check?name=<name>` — availability
-- `POST /api/reserve` — `{ name, email, extensions[] }` → `{ holdId, privateKeyB64 }` (key shown once)
-- `POST /api/auth` — sign in: `{ name, email }` → session cookie
-- `GET /api/auth/session` — current session; `POST` signs out
-- `GET /api/auth/recover-key` — hands the stored private key back to a signed-in session
-- `POST /api/auth/rotate-key` — mints a fresh keypair for the signed-in registration (for lost/legacy keys)
-- `GET /api/registry` / `GET /api/registry?name=<name>` — summary stats / single entry with public key and owned extensions
-- `GET /api/extensions?ext=<ext>` — extension ownership; POST checks claimability
-- `POST /api/sign` — `{ name, privateKeyB64, content | contentB64, extension? }` → signature record
-- `PUT /api/sign` — verify: `{ signer, content | contentB64, signatureB64, extension? }`
+- `GET /api/config`: verification mode, registration policy, auto-grant
+- `GET /api/check?name=<name>`: availability
+- `POST /api/reserve`: `{ name, email, extensions[]?, publicKey?, keyBackup?, invite? }`. Without `publicKey` the server generates a keypair and returns `privateKeyB64` once; it is not stored
+- `POST /api/reserve/confirm`: `{ name, code }`, activates a pending signup and sets a session cookie
+- `POST /api/reserve/resend`: `{ name }`, new signup code
+- `POST /api/auth`: `{ name, email }`, sends a sign-in code (same answer whether or not they match). With verification off, signs in directly
+- `POST /api/auth/confirm`: `{ name, code }`, sets a session cookie
+- `GET /api/auth/session`: current session; `POST` signs out
+- `GET /api/auth/recover-key`: signed in, returns the encrypted `keyBackup`
+- `PUT /api/auth/key-backup`: signed in, `{ keyBackup | null }`
+- `POST /api/auth/rotate-key`: signed in, `{ publicKey, keyBackup? }`. Signs out other sessions
+- `GET /api/registry` / `GET /api/registry?name=<name>`: counts / single entry with public key and extensions
+- `GET /api/extensions?ext=<ext>`: extension ownership; POST checks claimability
+- `POST /api/sign`: `{ name, privateKeyB64, content | contentB64, extension? }`, server-side signing for scripts (10 MB cap)
+- `PUT /api/sign`: verify `{ signer, content | contentB64, signatureB64, extension? }` → `{ ok, status, granted }`
 
-## Sign-in & key recovery
+## Keys
 
-Registered before? Sign in at the bottom of the home page with your name +
-email. You land on the dashboard and your signing key loads automatically —
-stored in page memory only, never on disk.
-
-- Registrations created after the seed column shipped recover their key
-  straight from the registry (the seed is stored server-side).
-- Legacy registrations show a rotate panel: one click mints a fresh
-  keypair, updates the registry, and shows the new private key once.
-- Rotate is always available for signed-in users who lost their key. Old
-  signatures stop verifying after rotation; verifiers always fetch the
-  current public key from the registry.
+- The browser generates the keypair at signup and shows the private key once.
+- An optional passphrase encrypts a backup (PBKDF2-SHA256, 600k iterations,
+  AES-256-GCM) before it leaves the browser. After signing in, the dashboard
+  fetches the backup and unlocks it with the passphrase.
+- Lost key and no backup: rotate on the dashboard. Files signed with the old
+  key stop verifying.
+- Registrations from before 0.2 had their private key stored server-side in
+  plaintext. The dashboard prompts those users to encrypt it or remove the
+  server copy. `npm run admin -- purge-plaintext-keys` erases all of them at once.
 
 ## Signature format
 
@@ -66,10 +147,10 @@ any change invalidates it.
 
 ## Storage
 
-SQLite, single file. Tables: `names` (hold status, email, class, public key),
-`extensions` (unique owner per extension), `keypairs`. A hold is not a grant
-of ownership. `grant()` / `release()` exist in `lib/registry.ts` for the
-verification flow (hold → granted); no HTTP endpoint yet.
+SQLite, single file. Tables: `names` (status, email, public key, encrypted key
+backup), `extensions` (unique owner per extension), `sessions`, `auth_codes`
+(hashed one-time codes), `invites`. Statuses: `pending` (email not verified),
+`held` (verified, not granted), `granted`. A hold is not a grant of ownership.
 
 ## License
 

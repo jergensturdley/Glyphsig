@@ -1,21 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getExtension, getName } from "@/lib/registry";
+import { EXT_RE, getExtension, getName } from "@/lib/registry";
+import { bad, readBody, str } from "@/lib/http";
 
 /**
- * GET /api/extensions?ext=report
- * Look up a custom extension's owner.
- *
- * POST /api/extensions  { ext, owner }
- * Check-own: is .ext free, and is it claimable by @owner?
- * (Actual claiming happens atomically inside /api/reserve.)
+ * GET /api/extensions?ext=report - who owns .report.
+ * POST /api/extensions { ext, owner } - is .ext free for @owner?
+ * (Claiming happens atomically inside /api/reserve.)
  */
 export async function GET(req: NextRequest) {
-  const ext = (req.nextUrl.searchParams.get("ext") ?? "").toLowerCase();
-  if (!ext) return NextResponse.json({ error: "missing ext" }, { status: 400 });
+  const ext = (req.nextUrl.searchParams.get("ext") ?? "").toLowerCase().replace(/^\./, "");
+  if (!ext) return bad("missing ext");
+  if (!EXT_RE.test(ext)) return bad("invalid extension");
   const entry = getExtension(ext);
-  if (!entry) {
-    return NextResponse.json({ ext, available: true });
-  }
+  if (!entry) return NextResponse.json({ ext, available: true });
   return NextResponse.json({
     ext,
     available: false,
@@ -26,32 +23,15 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  let body: { ext?: string; owner?: string };
-  try {
-    body = (await req.json()) as { ext?: string; owner?: string };
-  } catch {
-    return NextResponse.json({ error: "invalid json" }, { status: 400 });
-  }
-  const ext = (body.ext ?? "").toLowerCase();
-  const owner = (body.owner ?? "").toLowerCase().replace(/^@/, "");
-  if (!ext) return NextResponse.json({ error: "missing ext" }, { status: 400 });
-  if (!owner) return NextResponse.json({ error: "missing owner" }, { status: 400 });
-
+  const body = await readBody(req);
+  if (body instanceof NextResponse) return body;
+  const ext = (str(body, "ext") ?? "").toLowerCase().replace(/^\./, "");
+  const owner = (str(body, "owner") ?? "").toLowerCase().replace(/^@/, "");
+  if (!ext || !EXT_RE.test(ext)) return bad("missing or invalid ext");
+  if (!owner) return bad("missing owner");
   const existing = getExtension(ext);
-  if (existing) {
-    return NextResponse.json(
-      { error: `.${ext} is already owned by @${existing.owner}` },
-      { status: 409 },
-    );
-  }
-  const nameEntry = getName(owner);
-  if (!nameEntry) {
-    return NextResponse.json(
-      { error: `@${owner} has no hold in the registry` },
-      { status: 404 },
-    );
-  }
-  // Claiming is done via /api/reserve to keep name+extensions atomic.
+  if (existing) return bad(`.${ext} is already owned by @${existing.owner}`, 409);
+  if (!getName(owner)) return bad(`@${owner} has no hold in the registry`, 404);
   return NextResponse.json({
     claimable: true,
     ext,

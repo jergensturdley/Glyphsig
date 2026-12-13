@@ -10,18 +10,58 @@ export const metadata: Metadata = {
 const ENDPOINTS = [
   {
     method: "GET",
+    path: "/api/config",
+    body: "Instance settings: verify (smtp | console | off), registration (open | invite | closed), autoGrant.",
+  },
+  {
+    method: "GET",
     path: "/api/check?name=<name>",
-    body: "Availability of a name against the registry.",
+    body: "Availability of a name. Reserved names report reserved: true.",
   },
   {
     method: "POST",
     path: "/api/reserve",
-    body: "Register a name hold with optional extensions. Body: { name, email, extensions[] }. Returns holdId and the Ed25519 private key (once).",
+    body: "Register a name. Body: { name, email, extensions[]?, publicKey?, keyBackup?, invite? }. Send your own Ed25519 publicKey (recommended); without one the server generates a keypair and returns the private key once without storing it. With verification on, the name stays pending until confirmed.",
+  },
+  {
+    method: "POST",
+    path: "/api/reserve/confirm",
+    body: "Confirm a pending signup. Body: { name, code }. Activates the name and sets a session cookie.",
+  },
+  {
+    method: "POST",
+    path: "/api/reserve/resend",
+    body: "Send a new signup code for a pending name. Body: { name }.",
+  },
+  {
+    method: "POST",
+    path: "/api/auth",
+    body: "Start sign-in. Body: { name, email }. Sends a one-time code if they match; the answer is the same either way.",
+  },
+  {
+    method: "POST",
+    path: "/api/auth/confirm",
+    body: "Finish sign-in. Body: { name, code }. Sets a session cookie.",
+  },
+  {
+    method: "GET",
+    path: "/api/auth/recover-key",
+    body: "Signed in: returns your passphrase-encrypted key backup, which the browser decrypts.",
+  },
+  {
+    method: "PUT",
+    path: "/api/auth/key-backup",
+    body: "Signed in: store or delete (null) your encrypted key backup. Body: { keyBackup }.",
+  },
+  {
+    method: "POST",
+    path: "/api/auth/rotate-key",
+    body: "Signed in: register a new public key. Body: { publicKey, keyBackup? }. Old signatures stop verifying; other sessions are signed out.",
   },
   {
     method: "GET",
     path: "/api/registry?name=<name>",
-    body: "Registry entry: class, hold status, public key, owned extensions. Without ?name, returns aggregate counts.",
+    body: "Registry entry: hold status, public key, owned extensions. Without ?name, returns aggregate counts.",
   },
   {
     method: "GET",
@@ -31,12 +71,12 @@ const ENDPOINTS = [
   {
     method: "POST",
     path: "/api/sign",
-    body: "Sign content. Body: { name, privateKeyB64, content | contentB64, extension? }. The key must match the registry entry for the name.",
+    body: "Server-side signing for scripts. Body: { name, privateKeyB64, content | contentB64, extension? }. The key crosses the network; the dashboard and CLI sign locally instead.",
   },
   {
     method: "PUT",
     path: "/api/sign",
-    body: "Verify. Body: { signer, content | contentB64, signatureB64, extension? }. Checks the registry public key, hold status, and extension binding.",
+    body: "Verify. Body: { signer, content | contentB64, signatureB64, extension? }. Returns ok plus status and granted, since a hold is not ownership.",
   },
 ];
 
@@ -78,8 +118,8 @@ export default function DocsPage() {
 <file bytes>`}
       </pre>
       <p className="mt-4 text-sm leading-6 text-[var(--ink-muted)]">
-        Verification needs only the signer&rsquo;s public key from the registry
-        — no server round-trip. A signature is bound to the signer, the
+        Verification needs only the signer&rsquo;s public key from the registry,
+        with no server round-trip. A signature is bound to the signer, the
         extension (if any), and the exact file bytes; any change invalidates
         it.
       </p>
@@ -106,6 +146,34 @@ node client/sealpost.js sign --name alice --key <priv> --file ./doc.pdf
 # verify offline (needs only the public key)
 node client/sealpost.js verify --name alice --key <pub> --file ./doc.pdf`}
       </pre>
+
+      <h2 className="font-display mt-16 text-2xl font-bold">Self-hosting</h2>
+      <p className="mt-3 text-sm leading-6 text-[var(--ink-muted)]">
+        Set these environment variables before <span className="font-mono-u">npm start</span>.
+        Pick the verification mode that fits the instance:
+      </p>
+      <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-6 text-[var(--ink-muted)]">
+        <li>
+          <span className="font-mono-u">SEALPOST_VERIFY=smtp</span> with{" "}
+          <span className="font-mono-u">SEALPOST_SMTP_URL</span>: one-time codes by email. For public instances.
+        </li>
+        <li>
+          <span className="font-mono-u">SEALPOST_VERIFY=console</span>: codes go to the server log and the operator
+          passes them on, or approves with <span className="font-mono-u">npm run admin -- verify &lt;name&gt;</span>.
+          For private instances without mail. This is the default when no SMTP server is configured.
+        </li>
+        <li>
+          <span className="font-mono-u">SEALPOST_VERIFY=off</span>: name and email are enough to sign in. Only for a
+          single user or a fully trusted network.
+        </li>
+        <li>
+          <span className="font-mono-u">SEALPOST_REGISTRATION=open | invite | closed</span>, and{" "}
+          <span className="font-mono-u">SEALPOST_AUTO_GRANT=1</span> to grant names as soon as they are verified.
+        </li>
+      </ul>
+      <p className="mt-3 text-sm leading-6 text-[var(--ink-muted)]">
+        See the README for the admin CLI, admin API and full option list.
+      </p>
 
       <div className="mt-12 flex gap-4">
         <Link href="/dashboard" className="btn btn-primary">

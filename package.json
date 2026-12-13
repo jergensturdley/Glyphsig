@@ -1,17 +1,20 @@
 {
   "name": "sealpost",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "license": "Apache-2.0",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "admin": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/admin.ts",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",
     "next": "16.5.0",
+    "nodemailer": "^7.0.13",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
@@ -19,6 +22,7 @@
     "@tailwindcss/turbopack": "4.3.3",
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^20",
+    "@types/nodemailer": "^8.0.2",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^10",

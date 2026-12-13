@@ -113,7 +113,9 @@ export async function publicKeyFromPrivate(
   // Validate the key shape first (throws SigningKeyError with clear text).
   await importSigningKey(privateKeyB64);
   const raw = b64ToBytes(privateKeyB64.trim());
-  // Re-import as extractable so we can read the public half.
+  // Re-import as extractable and read the public half from the JWK "x"
+  // member. (Exporting "spki" from a private key is an InvalidAccessError in
+  // spec-compliant WebCrypto implementations.)
   const extractableKey = await crypto.subtle.importKey(
     "pkcs8",
     pkcs8Der(raw) as BufferSource,
@@ -121,9 +123,10 @@ export async function publicKeyFromPrivate(
     true,
     ["sign"],
   );
-  const spki = await crypto.subtle.exportKey("spki", extractableKey);
-  const der = new Uint8Array(spki);
-  return bytesToB64(der.subarray(der.length - 32));
+  const jwk = await crypto.subtle.exportKey("jwk", extractableKey);
+  if (!jwk.x) throw new SigningKeyError("Could not derive the public key from this signing key.");
+  const b64 = jwk.x.replace(/-/g, "+").replace(/_/g, "/");
+  return b64 + "=".repeat((4 - (b64.length % 4)) % 4);
 }
 
 /** Build the canonical payload (header + file bytes). */
@@ -204,6 +207,86 @@ export async function verifyFile(
     return ok ? { ok: true } : { ok: false, reason: "signature mismatch" };
   } catch (e) {
     return { ok: false, reason: `verify error: ${(e as Error).message}` };
+  }
+}
+
+/**
+ * Generate an Ed25519 keypair in the browser. Returns raw base64 keys in the
+ * same format the registry and CLI use (32-byte seed, 32-byte public key).
+ */
+export async function generateKeypair(): Promise<{ privateKeyB64: string; publicKeyB64: string }> {
+  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
+    "sign",
+    "verify",
+  ])) as CryptoKeyPair;
+  const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
+  const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+  return {
+    privateKeyB64: bytesToB64(pkcs8.subarray(pkcs8.length - 32)),
+    publicKeyB64: bytesToB64(raw),
+  };
+}
+
+// ---- passphrase-encrypted key backup ----
+// PBKDF2-SHA256 (600k iterations) -> AES-256-GCM. The server stores the JSON
+// blob and cannot decrypt it. Its strength is the passphrase's strength.
+
+const KDF_ITERATIONS = 600_000;
+export const MIN_PASSPHRASE = 10;
+
+async function backupKey(passphrase: string, salt: Uint8Array, iterations: number): Promise<CryptoKey> {
+  const base = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(passphrase) as BufferSource,
+    "PBKDF2",
+    false,
+    ["deriveKey"],
+  );
+  return crypto.subtle.deriveKey(
+    { name: "PBKDF2", hash: "SHA-256", salt: salt as BufferSource, iterations },
+    base,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
+}
+
+export async function encryptKeyBackup(privateKeyB64: string, passphrase: string): Promise<string> {
+  if (passphrase.length < MIN_PASSPHRASE)
+    throw new Error(`Passphrase must be at least ${MIN_PASSPHRASE} characters.`);
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await backupKey(passphrase, salt, KDF_ITERATIONS);
+  const ct = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv: iv as BufferSource },
+    key,
+    b64ToBytes(privateKeyB64) as BufferSource,
+  );
+  return JSON.stringify({
+    v: 1,
+    kdf: "pbkdf2-sha256",
+    iter: KDF_ITERATIONS,
+    salt: bytesToB64(salt),
+    iv: bytesToB64(iv),
+    ct: bytesToB64(new Uint8Array(ct)),
+  });
+}
+
+export async function decryptKeyBackup(blob: string, passphrase: string): Promise<string> {
+  const o = JSON.parse(blob) as { v: number; iter?: number; salt: string; iv: string; ct: string };
+  if (o.v !== 1) throw new Error("Unsupported key backup version.");
+  // Clamp so a tampered blob can neither weaken the KDF nor hang the tab.
+  const iter = Math.min(Math.max(o.iter ?? KDF_ITERATIONS, 100_000), 5_000_000);
+  const key = await backupKey(passphrase, b64ToBytes(o.salt), iter);
+  try {
+    const pt = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: b64ToBytes(o.iv) as BufferSource },
+      key,
+      b64ToBytes(o.ct) as BufferSource,
+    );
+    return bytesToB64(new Uint8Array(pt));
+  } catch {
+    throw new Error("Wrong passphrase.");
   }
 }
 

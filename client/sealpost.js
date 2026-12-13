@@ -15,7 +15,6 @@
 
 const crypto = require("node:crypto");
 const fs = require("node:fs");
-const path = require("node:path");
 
 function parseArgs(argv) {
   const args = { _: [] };

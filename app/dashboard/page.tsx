@@ -7,11 +7,15 @@ import {
   fileToBytes,
   publicKeyFromPrivate,
   sidecarText,
+  generateKeypair,
+  encryptKeyBackup,
+  decryptKeyBackup,
+  MIN_PASSPHRASE,
   type SignatureRecord,
 } from "@/lib/client-crypto";
 
-const NAME_RE = /^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])?$/;
-const EXT_RE = /^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$/;
+const NAME_RE = /^(?!.*--)[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/;
+const EXT_RE = /^(?!.*--)[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$/;
 
 type Tab = "sign" | "verify";
 type SignState =
@@ -19,6 +23,17 @@ type SignState =
   | { kind: "signing" }
   | { kind: "done"; record: SignatureRecord; fileName: string }
   | { kind: "error"; message: string };
+
+/**
+ * ""       no session
+ * loading  asking the registry for key material
+ * locked   an encrypted backup exists; needs the passphrase
+ * legacy   a plaintext server-stored key was loaded; should be secured
+ * ok       key in page memory
+ * none     nothing on record; paste or rotate
+ * error    could not reach the registry
+ */
+type KeyStatus = "" | "loading" | "locked" | "legacy" | "ok" | "none" | "error";
 
 interface SessionReg {
   name: string;
@@ -28,12 +43,19 @@ interface SessionReg {
   holdId: string;
 }
 
+async function jsonFetch(url: string, init?: RequestInit) {
+  const res = await fetch(url, {
+    ...init,
+    headers: init?.body ? { "Content-Type": "application/json" } : undefined,
+  });
+  return { res, data: await res.json().catch(() => ({})) };
+}
+
 export default function Dashboard() {
   const [tab, setTab] = useState<Tab>("sign");
 
   // ---- session state ----
   const [session, setSession] = useState<SessionReg | null>(null);
-  const [sessionChecked, setSessionChecked] = useState(false);
 
   // ---- signing state ----
   const [name, setName] = useState("");
@@ -42,27 +64,26 @@ export default function Dashboard() {
   const [file, setFile] = useState<File | null>(null);
   const [signState, setSignState] = useState<SignState>({ kind: "idle" });
   const [dragOver, setDragOver] = useState(false);
-  const [keyRecovered, setKeyRecovered] = useState(false);
-  const [keyStatus, setKeyStatus] = useState<
-    "" | "recovering" | "ok" | "none" | "error"
-  >("");
+  const [keyStatus, setKeyStatus] = useState<KeyStatus>("");
+  const [keyBackup, setKeyBackup] = useState<string | null>(null);
+  const [passphrase, setPassphrase] = useState("");
+  const [keyBusy, setKeyBusy] = useState(false);
+  const [keyMsg, setKeyMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+  const [showRotate, setShowRotate] = useState(false);
+  const [newKey, setNewKey] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  // Try to load the signing key for the current session, once.
-  const tryAutoRecover = useCallback(async () => {
+  const loadKeyMaterial = useCallback(async () => {
+    setKeyStatus("loading");
     try {
-      const res = await fetch("/api/auth/recover-key");
-      if (res.ok) {
-        const data = await res.json();
-        if (data.privateKeyB64) {
-          setPrivateKey(data.privateKeyB64);
-          setKeyRecovered(true);
-          setKeyStatus("ok");
-          return;
-        }
-      }
-      if (res.status === 409) setKeyStatus("none");
-      else setKeyStatus("error");
+      const { res, data } = await jsonFetch("/api/auth/recover-key");
+      if (res.ok && data.keyBackup) {
+        setKeyBackup(data.keyBackup);
+        setKeyStatus("locked");
+      } else if (res.ok && data.legacyKeyB64) {
+        setPrivateKey(data.legacyKeyB64);
+        setKeyStatus("legacy");
+      } else setKeyStatus(res.status === 409 ? "none" : "error");
     } catch {
       setKeyStatus("error");
     }
@@ -73,50 +94,94 @@ export default function Dashboard() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch("/api/auth/session");
-        const data = await res.json();
-        if (cancelled) return;
-        if (data.session) {
-          setSession(data.session);
-          setName(data.session.name);
-          if (!cancelled) void tryAutoRecover();
-        }
+        const { data } = await jsonFetch("/api/auth/session");
+        if (cancelled || !data.session) return;
+        setSession(data.session);
+        setName(data.session.name);
+        void loadKeyMaterial();
       } catch {
         /* offline: stay signed out */
-      } finally {
-        if (!cancelled) setSessionChecked(true);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [tryAutoRecover]);
+  }, [loadKeyMaterial]);
 
   const signOut = async () => {
     await fetch("/api/auth/session", { method: "POST" });
     setSession(null);
     setPrivateKey("");
-    setKeyRecovered(false);
+    setKeyBackup(null);
     setKeyStatus("");
+    setKeyMsg(null);
+    setNewKey(null);
     setName("");
   };
 
-  const rotateKey = async () => {
-    setKeyStatus("recovering");
+  const runKeyAction = async (fn: () => Promise<void>) => {
+    setKeyBusy(true);
+    setKeyMsg(null);
     try {
-      const res = await fetch("/api/auth/rotate-key", { method: "POST" });
-      const data = await res.json();
-      if (data.privateKeyB64) {
-        setPrivateKey(data.privateKeyB64);
-        setKeyRecovered(true);
-        setKeyStatus("ok");
-      } else {
-        setKeyStatus("error");
-      }
-    } catch {
-      setKeyStatus("error");
+      await fn();
+    } catch (e) {
+      setKeyMsg({ tone: "bad", text: (e as Error).message || "something went wrong" });
+    } finally {
+      setKeyBusy(false);
     }
   };
+
+  const unlock = () =>
+    runKeyAction(async () => {
+      if (!keyBackup) return;
+      const key = await decryptKeyBackup(keyBackup, passphrase);
+      if (session && (await publicKeyFromPrivate(key)) !== session.publicKey)
+        throw new Error("This backup no longer matches your registry key. Rotate to get a new one.");
+      setPrivateKey(key);
+      setPassphrase("");
+      setKeyStatus("ok");
+    });
+
+  /** Encrypt the current key and store the backup; also erases any plaintext copy server-side. */
+  const saveBackup = (withPassphrase: boolean) =>
+    runKeyAction(async () => {
+      const blob = withPassphrase ? await encryptKeyBackup(privateKey.trim(), passphrase) : null;
+      const { res, data } = await jsonFetch("/api/auth/key-backup", {
+        method: "PUT",
+        body: JSON.stringify({ keyBackup: blob }),
+      });
+      if (!res.ok) throw new Error(data.error ?? "could not save");
+      setKeyBackup(blob);
+      setPassphrase("");
+      setKeyStatus("ok");
+      setKeyMsg({
+        tone: "ok",
+        text: blob
+          ? "Encrypted backup saved. The server copy is now unreadable without your passphrase."
+          : "Server copy removed. Keep your key somewhere safe.",
+      });
+    });
+
+  const rotateKey = () =>
+    runKeyAction(async () => {
+      if (passphrase && passphrase.length < MIN_PASSPHRASE)
+        throw new Error(`Passphrase must be at least ${MIN_PASSPHRASE} characters.`);
+      const kp = await generateKeypair();
+      const blob = passphrase ? await encryptKeyBackup(kp.privateKeyB64, passphrase) : undefined;
+      const { res, data } = await jsonFetch("/api/auth/rotate-key", {
+        method: "POST",
+        body: JSON.stringify({ publicKey: kp.publicKeyB64, ...(blob ? { keyBackup: blob } : {}) }),
+      });
+      if (!res.ok) throw new Error(data.error ?? "rotation failed");
+      setPrivateKey(kp.privateKeyB64);
+      setNewKey(kp.privateKeyB64);
+      setKeyBackup(blob ?? null);
+      setSession((s) => (s ? { ...s, publicKey: kp.publicKeyB64 } : s));
+      setPassphrase("");
+      setShowRotate(false);
+      setKeyStatus("ok");
+      setKeyMsg({ tone: "ok", text: "Key rotated. Other sessions were signed out." });
+    });
 
   // ---- verify state ----
   const [vName, setVName] = useState("");
@@ -124,6 +189,7 @@ export default function Dashboard() {
   const [vSignature, setVSignature] = useState("");
   const [vExtension, setVExtension] = useState("");
   const [vFile, setVFile] = useState<File | null>(null);
+  const [vRegStatus, setVRegStatus] = useState<string | null>(null);
   const [vState, setVState] = useState<
     | { kind: "idle" }
     | { kind: "checking" }
@@ -131,12 +197,12 @@ export default function Dashboard() {
     | { kind: "bad"; reason: string }
   >({ kind: "idle" });
   const vFileInput = useRef<HTMLInputElement>(null);
+  const vSealInput = useRef<HTMLInputElement>(null);
 
   const nameValid = NAME_RE.test(name);
   const keyLooksValid = useMemo(() => {
     try {
-      const bin = atob(privateKey.trim());
-      return bin.length === 32;
+      return atob(privateKey.trim()).length === 32;
     } catch {
       return false;
     }
@@ -155,12 +221,7 @@ export default function Dashboard() {
     setSignState({ kind: "signing" });
     try {
       const bytes = await fileToBytes(file);
-      const record = await signFile(
-        name,
-        privateKey.trim(),
-        bytes,
-        extension || undefined,
-      );
+      const record = await signFile(name, privateKey.trim(), bytes, extension || undefined);
       setSignState({ kind: "done", record, fileName: file.name });
     } catch (e) {
       setSignState({ kind: "error", message: (e as Error).message });
@@ -169,9 +230,7 @@ export default function Dashboard() {
 
   const downloadSidecar = () => {
     if (signState.kind !== "done") return;
-    const blob = new Blob([sidecarText(signState.record)], {
-      type: "application/json",
-    });
+    const blob = new Blob([sidecarText(signState.record)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -198,35 +257,62 @@ export default function Dashboard() {
     }
   };
 
-  // Fetch registry public key for a name (convenience for verify tab).
-  const fetchPubKey = async () => {
-    const n = vName.replace(/^@/, "").toLowerCase();
+  // The public key always comes from the registry, never from the .seal file
+  // (a forged .seal could carry the forger's key).
+  const fetchPubKey = async (forName?: string) => {
+    const n = (forName ?? vName).replace(/^@/, "").toLowerCase();
     if (!n) return;
     try {
-      const res = await fetch(`/api/registry?name=${encodeURIComponent(n)}`);
-      const data = await res.json();
-      if (data.publicKey) setVPublicKey(data.publicKey);
+      const { data } = await jsonFetch(`/api/registry?name=${encodeURIComponent(n)}`);
+      setVPublicKey(data.publicKey ?? "");
+      setVRegStatus(data.publicKey ? data.status : "not registered");
     } catch {
       /* offline: leave field as-is */
     }
   };
 
+  const loadSeal = async (f: File) => {
+    try {
+      const rec = JSON.parse(await f.text()) as Partial<SignatureRecord>;
+      if (typeof rec.signature !== "string" || typeof rec.signer !== "string")
+        throw new Error("not a .seal file");
+      const n = rec.signer.replace(/^@/, "").toLowerCase();
+      setVName(n);
+      setVSignature(rec.signature);
+      setVExtension(rec.extension ?? "");
+      setVState({ kind: "idle" });
+      await fetchPubKey(n);
+    } catch (e) {
+      setVState({ kind: "bad", reason: `Could not read .seal: ${(e as Error).message}` });
+    }
+  };
+
+  const passphraseField = (id: string, placeholder: string) => (
+    <input
+      id={id}
+      type="password"
+      className="input-line mt-2 text-sm"
+      placeholder={placeholder}
+      value={passphrase}
+      onChange={(e) => setPassphrase(e.target.value)}
+      autoComplete="off"
+      data-1p-ignore=""
+    />
+  );
+
   return (
     <section className="mx-auto max-w-3xl px-6 py-16">
       <h1 className="font-display text-4xl font-bold">Dashboard</h1>
       <p className="mt-3 text-[var(--ink-muted)]">
-        Sign files with your registry key. Everything runs in your browser —
+        Sign files with your registry key. Everything runs in your browser;
         the private key never leaves this page.
       </p>
 
       {session && (
         <div className="mt-6 flex items-center justify-between gap-4 border border-[var(--line)] bg-[var(--bg-raised)] px-4 py-3">
           <p className="text-sm">
-            Signed in as{" "}
-            <span className="font-mono-u">@{session.name}</span>
-            <span className="ml-2 text-xs text-[var(--ink-muted)]">
-              ({session.status})
-            </span>
+            Signed in as <span className="font-mono-u">@{session.name}</span>
+            <span className="ml-2 text-xs text-[var(--ink-muted)]">({session.status})</span>
           </p>
           <button
             type="button"
@@ -270,14 +356,12 @@ export default function Dashboard() {
                   placeholder="yourname"
                   value={name}
                   maxLength={30}
-                  onChange={(e) =>
-                    setName(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))
-                  }
+                  onChange={(e) => setName(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))}
                 />
               </div>
               {name && !nameValid && (
                 <p className="mt-1 text-xs text-[var(--danger)]">
-                  3–30 chars, letters/numbers/hyphens.
+                  3–30 chars, letters/numbers/single hyphens.
                 </p>
               )}
             </div>
@@ -289,64 +373,145 @@ export default function Dashboard() {
                 id="d-key"
                 type="password"
                 className="input-line font-mono-u mt-2 text-sm"
-                placeholder={
-                  session
-                    ? "loaded automatically, or paste one"
-                    : "paste your Ed25519 private key"
-                }
+                placeholder={keyStatus === "locked" ? "unlock below, or paste one" : "paste your Ed25519 private key"}
                 value={privateKey}
                 onChange={(e) => {
                   setPrivateKey(e.target.value);
-                  setKeyRecovered(false);
+                  if (keyStatus === "legacy") setKeyStatus("none");
                 }}
                 autoComplete="off"
                 data-1p-ignore=""
               />
-              {keyStatus === "recovering" && (
-                <p className="mt-1 text-xs text-[var(--ink-muted)]">
-                  Rotating key…
-                </p>
+              {privateKey && !keyLooksValid && (
+                <p className="mt-1 text-xs text-[var(--danger)]">Key must decode to 32 bytes.</p>
+              )}
+              {keyStatus === "loading" && (
+                <p className="mt-1 text-xs text-[var(--ink-muted)]">Checking for a key backup…</p>
               )}
               {keyStatus === "ok" && privateKey && (
-                <p className="mt-1 text-xs text-[var(--success)]">
-                  ✓ Key loaded — stored in this page only.
-                </p>
-              )}
-              {keyStatus === "none" && session && (
-                <div className="mt-2 border border-[var(--line)] bg-[var(--bg-raised)] p-3">
-                  <p className="text-xs text-[var(--ink-muted)]">
-                    This registration has no stored key (it predates key
-                    recovery). Rotating generates a fresh keypair and updates
-                    the registry — old signatures stop verifying.
-                  </p>
-                  <button
-                    type="button"
-                    className="btn mt-2 w-full"
-                    onClick={rotateKey}
-                  >
-                    Rotate signing key
-                  </button>
-                </div>
+                <p className="mt-1 text-xs text-[var(--success)]">✓ Key loaded, held in this page only.</p>
               )}
               {keyStatus === "error" && (
                 <p className="mt-1 text-xs text-[var(--danger)]">
-                  Couldn't load the key automatically. Paste it below, or
-                  rotate if you've lost it.
+                  Couldn&apos;t reach the registry. Paste your key, or try again later.
                 </p>
               )}
-              {session && keyStatus !== "none" && (
-                <button
-                  type="button"
-                  className="mt-1 text-xs text-[var(--ink-muted)] hover:text-[var(--ink)]"
-                  onClick={rotateKey}
-                  disabled={keyStatus === "recovering"}
-                >
-                  Rotate key (generates a new keypair)
-                </button>
+
+              {keyStatus === "locked" && (
+                <div className="mt-2 border border-[var(--line)] bg-[var(--bg-raised)] p-3">
+                  <p className="text-xs text-[var(--ink-muted)]">
+                    Your key backup is encrypted. Enter its passphrase to unlock it in this page.
+                  </p>
+                  {passphraseField("d-unlock", "backup passphrase")}
+                  <button
+                    type="button"
+                    className="btn mt-2 w-full"
+                    disabled={!passphrase || keyBusy}
+                    onClick={unlock}
+                  >
+                    {keyBusy ? "Unlocking…" : "Unlock key"}
+                  </button>
+                </div>
               )}
-              {privateKey && !keyLooksValid && (
-                <p className="mt-1 text-xs text-[var(--danger)]">
-                  Key must decode to 32 bytes.
+
+              {keyStatus === "legacy" && (
+                <div className="mt-2 border border-[var(--danger)] p-3">
+                  <p className="text-xs">
+                    Your key was loaded from an older server-side copy stored without
+                    encryption. Secure it: set a passphrase to keep an encrypted backup,
+                    or remove the server copy entirely.
+                  </p>
+                  {passphraseField("d-secure", `new passphrase (${MIN_PASSPHRASE}+ chars)`)}
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={passphrase.length < MIN_PASSPHRASE || keyBusy}
+                      onClick={() => saveBackup(true)}
+                    >
+                      Encrypt backup
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={keyBusy}
+                      onClick={() => saveBackup(false)}
+                    >
+                      Remove server copy
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {keyStatus === "none" && session && keyLooksValid && (
+                <div className="mt-2 border border-[var(--line)] bg-[var(--bg-raised)] p-3">
+                  <p className="text-xs text-[var(--ink-muted)]">
+                    No backup on record. Optionally store this key encrypted with a passphrase.
+                  </p>
+                  {passphraseField("d-backup", `passphrase (${MIN_PASSPHRASE}+ chars)`)}
+                  <button
+                    type="button"
+                    className="btn mt-2 w-full"
+                    disabled={passphrase.length < MIN_PASSPHRASE || keyBusy}
+                    onClick={async () => {
+                      if ((await publicKeyFromPrivate(privateKey.trim()).catch(() => "")) !== session.publicKey) {
+                        setKeyMsg({ tone: "bad", text: "That key doesn't match your registry key." });
+                        return;
+                      }
+                      await saveBackup(true);
+                    }}
+                  >
+                    Save encrypted backup
+                  </button>
+                </div>
+              )}
+
+              {session && keyStatus !== "loading" && (
+                <div className="mt-2">
+                  {!showRotate ? (
+                    <button
+                      type="button"
+                      className="text-xs text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                      onClick={() => {
+                        setShowRotate(true);
+                        setPassphrase("");
+                      }}
+                    >
+                      Lost your key? Rotate to a new one
+                    </button>
+                  ) : (
+                    <div className="border border-[var(--line)] bg-[var(--bg-raised)] p-3">
+                      <p className="text-xs text-[var(--ink-muted)]">
+                        Generates a new keypair in this browser and registers its public key.
+                        Files signed with the old key stop verifying, and other sessions are
+                        signed out.
+                      </p>
+                      {passphraseField("d-rotate", "backup passphrase (optional)")}
+                      <div className="mt-2 grid grid-cols-2 gap-2">
+                        <button type="button" className="btn" disabled={keyBusy} onClick={rotateKey}>
+                          {keyBusy ? "Rotating…" : "Rotate key"}
+                        </button>
+                        <button type="button" className="btn" onClick={() => setShowRotate(false)}>
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {newKey && (
+                <div className="mt-2 border border-[var(--line)] bg-[var(--bg-raised)] p-3">
+                  <p className="label-caps">New signing key: store it now</p>
+                  <p className="font-mono-u mt-1 break-all text-xs">{newKey}</p>
+                </div>
+              )}
+              {keyMsg && (
+                <p
+                  className={`mt-2 text-xs ${keyMsg.tone === "ok" ? "text-[var(--success)]" : "text-[var(--danger)]"}`}
+                  role={keyMsg.tone === "bad" ? "alert" : "status"}
+                >
+                  {keyMsg.text}
                 </p>
               )}
             </div>
@@ -476,6 +641,26 @@ export default function Dashboard() {
         </div>
       ) : (
         <div className="mt-8 grid gap-8">
+          <div>
+            <input
+              ref={vSealInput}
+              type="file"
+              accept=".seal,application/json"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void loadSeal(f);
+                e.target.value = "";
+              }}
+            />
+            <button type="button" className="btn w-full" onClick={() => vSealInput.current?.click()}>
+              Load a .seal file
+            </button>
+            <p className="mt-1 text-xs text-[var(--ink-muted)]">
+              Fills in the signer, extension and signature. The public key is always fetched
+              from the registry.
+            </p>
+          </div>
           <div className="grid gap-6 md:grid-cols-2">
             <div>
               <label htmlFor="v-name" className="label-caps">
@@ -488,10 +673,11 @@ export default function Dashboard() {
                   className="input-line font-display text-2xl"
                   placeholder="yourname"
                   value={vName}
-                  onChange={(e) =>
-                    setVName(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))
-                  }
-                  onBlur={fetchPubKey}
+                  onChange={(e) => {
+                    setVName(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""));
+                    setVRegStatus(null);
+                  }}
+                  onBlur={() => fetchPubKey()}
                 />
               </div>
             </div>
@@ -509,7 +695,7 @@ export default function Dashboard() {
               <button
                 type="button"
                 className="mt-1 text-xs text-[var(--accent)] hover:underline"
-                onClick={fetchPubKey}
+                onClick={() => fetchPubKey()}
               >
                 Fetch from registry
               </button>
@@ -588,6 +774,11 @@ export default function Dashboard() {
             <p className="border border-[var(--success)] p-3 text-sm text-[var(--success)]">
               ✓ Signature valid. This file was signed by{" "}
               <span className="font-mono-u">@{vName.replace(/^@/, "")}</span>.
+              {vRegStatus === "held" && (
+                <span className="mt-1 block text-xs text-[var(--ink-muted)]">
+                  Note: @{vName} is held in the registry but ownership has not been granted.
+                </span>
+              )}
             </p>
           )}
           {vState.kind === "bad" && (

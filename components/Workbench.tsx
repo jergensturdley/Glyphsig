@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useKeyring } from "@/lib/use-keyring";
 import { useInstanceConfig } from "@/lib/use-instance-config";
 import KeyStrip from "@/components/KeyStrip";
@@ -42,6 +42,11 @@ export default function Workbench() {
   };
 
   const signedOut = k.state === "out" || (k.state === "ready" && !k.session);
+  const [pendingSign, setPendingSign] = useState<string | null>(null);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPendingSign(new URLSearchParams(window.location.search).get("sign"));
+  }, []);
 
   return (
     <>
@@ -51,6 +56,14 @@ export default function Workbench() {
           Each file gets its own star field, drawn from its fingerprint. Change one byte and the sky changes.
         </p>
         <div className="mt-8 grid gap-3">
+          {signedOut && pendingSign && (
+            <p className="panel px-4 py-3 text-sm" role="status">
+              Sign in to put your name to <span className="font-mono-u break-all">{pendingSign.slice(0, 200)}</span>.{" "}
+              <button type="button" className="underline underline-offset-2" onClick={showSignIn}>
+                Sign in
+              </button>
+            </p>
+          )}
           <KeyStrip k={k} onSignIn={showSignIn} />
           <GrantBar k={k} cfg={cfg} />
           <ExtensionManager k={k} />

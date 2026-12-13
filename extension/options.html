@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Glyphsig settings</title>
+    <link rel="stylesheet" href="popup.css" />
+    <script type="module" src="options.js"></script>
+  </head>
+  <body style="width: auto; min-height: 0">
+    <main>
+      <form id="f">
+        <label for="instance"><strong>Registry</strong></label>
+        <p class="small">The Glyphsig instance to ask. Use your own if you run one.</p>
+        <input id="instance" type="url" required placeholder="https://glyphsig.dev" />
+        <div style="display: flex; gap: 8px">
+          <button class="btn primary" type="submit">Save</button>
+          <button class="btn" type="button" id="reset">Use glyphsig.dev</button>
+        </div>
+        <p id="msg" class="small" aria-live="polite"></p>
+      </form>
+      <p class="small">
+        Privacy: the extension only looks a link up when you open it or right-click. It sends that one address to
+        the registry and nothing else. No cookies are sent.
+      </p>
+    </main>
+  </body>
+</html>

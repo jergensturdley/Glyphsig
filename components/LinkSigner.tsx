@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Keyring } from "@/lib/use-keyring";
 import { signText } from "@/lib/client-crypto";
 import { canonicalizeUrl, cleanNote, MAX_NOTE, statementText, type LinkKind, type LinkStatement } from "@/lib/link-statement";
@@ -50,6 +50,24 @@ export default function LinkSigner({ k }: { k: Keyring }) {
     void load();
   }, [load]);
 
+  // ?sign=<url> (from the browser extension): fill in the link and bring the form into view.
+  const handedOff = useRef(false);
+  useEffect(() => {
+    if (!signedIn || handedOff.current) return;
+    const wanted = new URLSearchParams(window.location.search).get("sign");
+    if (!wanted) return;
+    handedOff.current = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setUrl(wanted.slice(0, 2048));
+    const q = new URLSearchParams(window.location.search);
+    q.delete("sign");
+    window.history.replaceState(null, "", `${window.location.pathname}${q.size ? `?${q}` : ""}`);
+    requestAnimationFrame(() => {
+      document.getElementById("sign-link")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      setTimeout(() => document.getElementById("ls-note")?.focus({ preventScroll: true }), 400);
+    });
+  }, [signedIn]);
+
   let preview: ReturnType<typeof canonicalizeUrl> | null = null;
   try {
     preview = url.trim() ? canonicalizeUrl(url) : null;
@@ -98,7 +116,7 @@ export default function LinkSigner({ k }: { k: Keyring }) {
   if (!signedIn) return null;
 
   return (
-    <section className="panel p-5 sm:p-6" aria-labelledby="sign-link">
+    <section className="panel scroll-mt-24 p-5 sm:p-6" aria-labelledby="sign-link">
       <div className="flex items-center gap-2">
         <IconLink className="text-[var(--ink-2)]" />
         <h2 id="sign-link" className="font-medium">
@@ -150,6 +168,7 @@ export default function LinkSigner({ k }: { k: Keyring }) {
           <label className="block">
             <span className="label">Note (optional)</span>
             <input
+              id="ls-note"
               className="field mt-1"
               placeholder="Official download for v2.3"
               value={note}

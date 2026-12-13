@@ -1,22 +1,22 @@
-# Sealpost offline client
+# Glyphsig offline client
 
-Zero-dependency Node CLI for signing and verifying files with Sealpost
+Zero-dependency Node CLI for signing and verifying files with Glyphsig
 Ed25519 registry keys. Works fully offline — no server call needed.
 
 ## Install
 
-The client is a single file with no dependencies. Copy `sealpost.js`
+The client is a single file with no dependencies. Copy `glyphsig.js`
 anywhere and run it with Node 18+:
 
 ```
-node sealpost.js <command> [options]
+node glyphsig.js <command> [options]
 ```
 
 Or make it executable and put it on your PATH:
 
 ```
-chmod +x sealpost.js
-./sealpost.js keygen
+chmod +x glyphsig.js
+./glyphsig.js keygen
 ```
 
 ## Commands
@@ -24,7 +24,7 @@ chmod +x sealpost.js
 ### Generate a keypair
 
 ```
-node sealpost.js keygen
+node glyphsig.js keygen
 ```
 
 Prints `{ publicKey, privateKey }` as base64. The private key is what you
@@ -33,7 +33,7 @@ store at signup and use to sign. The public key goes in the registry.
 ### Sign a file
 
 ```
-node sealpost.js sign \
+node glyphsig.js sign \
   --name alice \
   --key <base64-private-key> \
   --file ./report.pdf \
@@ -53,7 +53,7 @@ Ship the `.seal` alongside the file.
 ### Verify a file
 
 ```
-node sealpost.js verify \
+node glyphsig.js verify \
   --name alice \
   --key <base64-public-key> \
   --file ./report.pdf \
@@ -70,14 +70,14 @@ The signature is an Ed25519 signature over this exact payload, so the
 offline client, the web dashboard, and the server all interoperate:
 
 ```
-sealpost/v1
+glyphsig/v1
 <signer>
 [.<extension>]
 <sha256-of-file-hex>
 <file bytes>
 ```
 
-The header line is `sealpost/v1\n<signer>\n[.<extension>]\n<digest>\n`,
+The header line is `glyphsig/v1\n<signer>\n[.<extension>]\n<digest>\n`,
 followed by the raw file bytes. The digest binds the file; the signer and
 extension bind the identity.
 
@@ -101,5 +101,5 @@ the signer's public key (from the registry, or distributed out-of-band),
 you can verify any file offline:
 
 ```
-node sealpost.js verify --name alice --key <pub> --file ./report.pdf --ext report
+node glyphsig.js verify --name alice --key <pub> --file ./report.pdf --ext report
 ```

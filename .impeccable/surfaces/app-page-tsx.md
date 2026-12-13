@@ -5,7 +5,7 @@ primary_target: "app/page.tsx"
 related_targets: ["app/layout.tsx","app/dashboard/page.tsx","app/registry/page.tsx","app/docs/page.tsx"]
 ---
 
-Scope: Sealpost web app shell, home desk (sign/verify drop zone), account (claim name, sign in, key), registry, docs. Mode: operate.
+Scope: Glyphsig web app shell, home desk (sign/verify drop zone), account (claim name, sign in, key), registry, docs. Mode: operate.
 
 Audience: individuals signing their own files and small private-instance teams, equally; recipients verifying a file are secondary. Task: drop a file to sign it; drop a file plus its .seal to verify it. Constraints: dark by default with a light toggle; held vs granted stays explicit; private key never leaves the browser.
 

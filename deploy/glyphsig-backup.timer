@@ -1,5 +1,5 @@
 [Unit]
-Description=Nightly Sealpost database backup
+Description=Nightly Glyphsig database backup
 
 [Timer]
 OnCalendar=*-*-* 03:17:00

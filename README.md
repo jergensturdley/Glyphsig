@@ -1,4 +1,4 @@
-# Sealpost
+# Glyphsig
 
 Name registry and Ed25519 file signing. Apache-2.0.
 
@@ -11,7 +11,7 @@ with a passphrase it never sees.
 ## Stack
 
 - Next.js 16 (App Router), React 19, TypeScript, Tailwind v4
-- SQLite via better-sqlite3 (`data/registry.db`, gitignored; relocate with `SEALPOST_DB`)
+- SQLite via better-sqlite3 (`data/registry.db`, gitignored; relocate with `GLYPHSIG_DB`)
 - Ed25519 from node crypto and WebCrypto. No third-party services, no analytics, no tracking
 - nodemailer, only loaded when SMTP verification is on
 
@@ -30,14 +30,14 @@ All settings are environment variables, read at request time.
 
 | Variable | Values | Default |
 | --- | --- | --- |
-| `SEALPOST_VERIFY` | `smtp`, `console`, `off` | `smtp` if `SEALPOST_SMTP_URL` is set, else `console` |
-| `SEALPOST_SMTP_URL` | `smtp://user:pass@host:587`, `smtps://user:pass@host:465` | unset |
-| `SEALPOST_MAIL_FROM` | From address | `Sealpost <no-reply@localhost>` |
-| `SEALPOST_REGISTRATION` | `open`, `invite`, `closed` | `open` |
-| `SEALPOST_AUTO_GRANT` | `1` grants a name as soon as its email is verified | off |
-| `SEALPOST_ADMIN_TOKEN` | enables `/api/admin/*` with `Authorization: Bearer <token>` | unset (admin API off) |
-| `SEALPOST_TRUST_PROXY` | `1` reads client IP and scheme from `X-Forwarded-*` | off |
-| `SEALPOST_DB` | SQLite path | `data/registry.db` |
+| `GLYPHSIG_VERIFY` | `smtp`, `console`, `off` | `smtp` if `GLYPHSIG_SMTP_URL` is set, else `console` |
+| `GLYPHSIG_SMTP_URL` | `smtp://user:pass@host:587`, `smtps://user:pass@host:465` | unset |
+| `GLYPHSIG_MAIL_FROM` | From address | `Glyphsig <no-reply@localhost>` |
+| `GLYPHSIG_REGISTRATION` | `open`, `invite`, `closed` | `open` |
+| `GLYPHSIG_AUTO_GRANT` | `1` grants a name as soon as its email is verified | off |
+| `GLYPHSIG_ADMIN_TOKEN` | enables `/api/admin/*` with `Authorization: Bearer <token>` | unset (admin API off) |
+| `GLYPHSIG_TRUST_PROXY` | `1` reads client IP and scheme from `X-Forwarded-*` | off |
+| `GLYPHSIG_DB` | SQLite path | `data/registry.db` |
 
 ### Account verification modes
 
@@ -58,16 +58,16 @@ Typical setups:
 
 ```bash
 # Public registry
-SEALPOST_SMTP_URL=smtps://sealpost:secret@mail.example.com:465 \
-SEALPOST_MAIL_FROM="Sealpost <registry@example.com>" \
-SEALPOST_TRUST_PROXY=1 npm start
+GLYPHSIG_SMTP_URL=smtps://glyphsig:secret@mail.example.com:465 \
+GLYPHSIG_MAIL_FROM="Glyphsig <registry@example.com>" \
+GLYPHSIG_TRUST_PROXY=1 npm start
 
 # Private team instance, no mail server, invite-only, names granted on verify
-SEALPOST_VERIFY=console SEALPOST_REGISTRATION=invite SEALPOST_AUTO_GRANT=1 npm start
+GLYPHSIG_VERIFY=console GLYPHSIG_REGISTRATION=invite GLYPHSIG_AUTO_GRANT=1 npm start
 npm run admin -- invite 5 "team"
 
 # Just me, on my own machine
-SEALPOST_VERIFY=off SEALPOST_AUTO_GRANT=1 npm start
+GLYPHSIG_VERIFY=off GLYPHSIG_AUTO_GRANT=1 npm start
 ```
 
 ### Signed links
@@ -92,7 +92,7 @@ link at `/links` without an account.
 Signed text (one field per line, each ending in `\n`):
 
 ```
-sealpost-link/v1
+glyphsig-link/v1
 @name
 endorse | snapshot
 https://example.com/download
@@ -110,8 +110,8 @@ on the same host.
 
 ### Paid grants (Stripe)
 
-Set `SEALPOST_STRIPE_SECRET_KEY`, `SEALPOST_STRIPE_WEBHOOK_SECRET` and
-`SEALPOST_STRIPE_PRICE_ID` (a recurring price, e.g. $12/year) to charge for
+Set `GLYPHSIG_STRIPE_SECRET_KEY`, `GLYPHSIG_STRIPE_WEBHOOK_SECRET` and
+`GLYPHSIG_STRIPE_PRICE_ID` (a recurring price, e.g. $12/year) to charge for
 grants. Claiming a name and signing stay free; a held name gets a
 **Get granted** button that opens Stripe Checkout.
 
@@ -124,8 +124,8 @@ grants. Claiming a name and signing stay free; a held name gets a
   `held`; `past_due` keeps the grant while Stripe retries the card.
 - Grants made by `npm run admin -- grant` are free and never touched by billing.
   `revoke` takes any grant back.
-- Billing overrides `SEALPOST_AUTO_GRANT`. Set `SEALPOST_PUBLIC_URL` so Stripe
-  returns buyers to the right host. `SEALPOST_PRICE_LABEL` is the text on the button.
+- Billing overrides `GLYPHSIG_AUTO_GRANT`. Set `GLYPHSIG_PUBLIC_URL` so Stripe
+  returns buyers to the right host. `GLYPHSIG_PRICE_LABEL` is the text on the button.
 - Webhooks are signature-checked, deduplicated by event id, and retried by
   Stripe if processing fails.
 
@@ -136,9 +136,9 @@ since it builds on the box): Node 24, Caddy for HTTPS, systemd, nightly
 SQLite backups.
 
 ```bash
-# once: installs everything and writes /etc/sealpost.env with a random admin token
-deploy/deploy.sh setup root@203.0.113.7 sealpost.example.com you@example.com
-# point DNS at the server, edit /etc/sealpost.env (SMTP, Stripe), then ship HEAD:
+# once: installs everything and writes /etc/glyphsig.env with a random admin token
+deploy/deploy.sh setup root@203.0.113.7 glyphsig.example.com you@example.com
+# point DNS at the server, edit /etc/glyphsig.env (SMTP, Stripe), then ship HEAD:
 deploy/deploy.sh root@203.0.113.7
 ```
 
@@ -148,13 +148,13 @@ check fails. The last three releases are kept.
 
 On the server:
 
-- `sealpost-admin list` (or any admin command) runs with the service's settings
-- `journalctl -u sealpost -f` shows logs, and the codes in `console` mode
-- backups: `/var/lib/sealpost/backups`, 14 kept, integrity-checked. Copy them
+- `glyphsig-admin list` (or any admin command) runs with the service's settings
+- `journalctl -u glyphsig -f` shows logs, and the codes in `console` mode
+- backups: `/var/lib/glyphsig/backups`, 14 kept, integrity-checked. Copy them
   off the box too.
 
 Rate limits are in-memory and per process. `next start` does not expose the
-client IP, so without a reverse proxy and `SEALPOST_TRUST_PROXY=1` all
+client IP, so without a reverse proxy and `GLYPHSIG_TRUST_PROXY=1` all
 visitors share one (larger) bucket; per-name limits still apply. Session
 cookies are marked `Secure` when the request arrived over HTTPS, so plain-HTTP
 LAN instances work.
@@ -177,7 +177,7 @@ npm run admin -- purge-plaintext-keys # erase pre-0.2 server-stored keys
 npm run admin -- config
 ```
 
-With `SEALPOST_ADMIN_TOKEN` set, the same actions are available over HTTP:
+With `GLYPHSIG_ADMIN_TOKEN` set, the same actions are available over HTTP:
 
 - `GET /api/admin/names[?status=]`
 - `POST /api/admin/names` with `{ action: "verify" | "grant" | "revoke" | "release", name }`
@@ -227,7 +227,7 @@ With `SEALPOST_ADMIN_TOKEN` set, the same actions are available over HTTP:
 Canonical payload, then Ed25519 sign:
 
 ```
-sealpost/v1
+glyphsig/v1
 <name>
 [.<extension>]
 <sha256-of-file-hex>

@@ -1,10 +1,10 @@
 # Design: plate archive
 
-Sealpost is an observatory plate archive. Every file is a glass plate whose SHA-256 is drawn as its own star field. Signing catalogues the plate; verifying blinks the file's plate against the seal's plate, like an astronomer's blink comparator.
+Glyphsig is an observatory plate archive. Every file is a glass plate whose SHA-256 is drawn as its own star field. Signing catalogues the plate; verifying blinks the file's plate against the seal's plate, like an astronomer's blink comparator.
 
 ## Themes
 
-Dark (default) is the glass negative; light (`[data-theme="light"]`, stored in `localStorage["sealpost-theme"]`, applied before paint by `THEME_BOOT`) is the contact print. Both use the same tokens in `app/globals.css`.
+Dark (default) is the glass negative; light (`[data-theme="light"]`, stored in `localStorage["glyphsig-theme"]`, applied before paint by `THEME_BOOT`) is the contact print. Both use the same tokens in `app/globals.css`.
 
 - Ground: `--ground`, `--ground-deep` (blue-black / cool paper)
 - Plates: `--plate`, `--plate-hi`, `--plate-edge`, `--reseau` (measuring grid)

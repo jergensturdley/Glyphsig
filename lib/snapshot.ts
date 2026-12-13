@@ -2,6 +2,7 @@
 // Guards against SSRF: http(s) only, every hop's address is checked at
 // connect time (no DNS-rebinding window), private and loopback ranges are
 // refused, 5 redirects, 10 MB, 15 s.
+import "./env.ts";
 import crypto from "node:crypto";
 import dns from "node:dns";
 import http from "node:http";
@@ -52,7 +53,7 @@ export function isPrivateAddress(addr: string): boolean {
 }
 
 function allowPrivate(): boolean {
-  return process.env.SEALPOST_SNAPSHOT_ALLOW_PRIVATE === "1";
+  return process.env.GLYPHSIG_SNAPSHOT_ALLOW_PRIVATE === "1";
 }
 
 /** dns.lookup replacement that refuses non-public addresses, used per connection. */
@@ -80,7 +81,7 @@ function getOnce(url: URL): Promise<{ status: number; location?: string; type: s
       {
         lookup: guardedLookup,
         timeout: TIMEOUT_MS,
-        headers: { "User-Agent": "Sealpost-Snapshot/1 (+link signing)", Accept: "*/*", "Accept-Encoding": "identity" },
+        headers: { "User-Agent": "Glyphsig-Snapshot/1 (+link signing)", Accept: "*/*", "Accept-Encoding": "identity" },
       },
       (res) => {
         const status = res.statusCode ?? 0;

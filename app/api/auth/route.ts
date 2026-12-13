@@ -10,7 +10,7 @@ import { setSessionCookie } from "@/lib/session";
  * POST /api/auth { name, email }
  * Verification on: emails a sign-in code if name + email match, and always
  * answers { ok, codeSent: true } so it can't be used to probe registrations.
- * SEALPOST_VERIFY=off: a match signs in directly.
+ * GLYPHSIG_VERIFY=off: a match signs in directly.
  */
 export async function POST(req: NextRequest) {
   warnIfInsecure();
@@ -33,7 +33,7 @@ export async function POST(req: NextRequest) {
     try {
       await deliverCode(step.deliver.name, step.deliver.email, step.deliver.code, "signin");
     } catch (e) {
-      console.error("[sealpost] could not deliver sign-in code:", e);
+      console.error("[glyphsig] could not deliver sign-in code:", e);
     }
   }
   return NextResponse.json({

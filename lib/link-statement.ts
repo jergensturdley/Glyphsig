@@ -3,7 +3,7 @@
 //
 // Canonical text, signed with Ed25519 as UTF-8:
 //
-//   sealpost-link/v1
+//   glyphsig-link/v1
 //   @<name>
 //   <kind>                 endorse | snapshot
 //   <canonical url>
@@ -15,7 +15,7 @@
 // Each line ends with "\n". The distinct first line keeps a link signature
 // from ever being accepted as a file signature, and the reverse.
 
-export const LINK_PROTOCOL = "sealpost-link/v1";
+export const LINK_PROTOCOL = "glyphsig-link/v1";
 export const LINK_KINDS = ["endorse", "snapshot"] as const;
 export type LinkKind = (typeof LINK_KINDS)[number];
 export const MAX_NOTE = 140;

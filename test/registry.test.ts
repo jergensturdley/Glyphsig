@@ -6,20 +6,20 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sealpost-test-"));
-process.env.SEALPOST_DB = path.join(dir, "registry.db");
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "glyphsig-test-"));
+process.env.GLYPHSIG_DB = path.join(dir, "registry.db");
 
 const r = await import("../lib/registry.ts");
 
 function setEnv(env: Record<string, string | undefined>) {
-  for (const k of ["SEALPOST_VERIFY", "SEALPOST_REGISTRATION", "SEALPOST_AUTO_GRANT", "SEALPOST_SMTP_URL"])
+  for (const k of ["GLYPHSIG_VERIFY", "GLYPHSIG_REGISTRATION", "GLYPHSIG_AUTO_GRANT", "GLYPHSIG_SMTP_URL"])
     delete process.env[k];
   Object.assign(process.env, env);
 }
 
 beforeEach(() => {
   r.getDb().exec("DELETE FROM sessions; DELETE FROM auth_codes; DELETE FROM extensions; DELETE FROM names; DELETE FROM invites;");
-  setEnv({ SEALPOST_VERIFY: "console" });
+  setEnv({ GLYPHSIG_VERIFY: "console" });
 });
 
 function keypair() {
@@ -71,9 +71,9 @@ test("codes die after 5 wrong guesses", () => {
 });
 
 test("off mode: active immediately; auto-grant grants", () => {
-  setEnv({ SEALPOST_VERIFY: "off" });
+  setEnv({ GLYPHSIG_VERIFY: "off" });
   assert.equal(reserveOk({ name: "alice" }).status, "held");
-  setEnv({ SEALPOST_VERIFY: "off", SEALPOST_AUTO_GRANT: "1" });
+  setEnv({ GLYPHSIG_VERIFY: "off", GLYPHSIG_AUTO_GRANT: "1" });
   assert.equal(reserveOk({ name: "carol" }).status, "granted");
 });
 
@@ -93,7 +93,7 @@ test("sign-in needs the emailed code and does not reveal registrations", () => {
 });
 
 test("invite mode: requires an unused invite; invites are single-use", () => {
-  setEnv({ SEALPOST_VERIFY: "off", SEALPOST_REGISTRATION: "invite" });
+  setEnv({ GLYPHSIG_VERIFY: "off", GLYPHSIG_REGISTRATION: "invite" });
   assert.equal(r.reserve({ name: "alice", email: "a@b.co", extensions: [] }).ok, false);
   const inv = r.createInvite("for alice");
   reserveOk({ name: "alice", invite: inv });
@@ -103,7 +103,7 @@ test("invite mode: requires an unused invite; invites are single-use", () => {
 });
 
 test("abandoned signup frees the name and its invite", () => {
-  setEnv({ SEALPOST_VERIFY: "console", SEALPOST_REGISTRATION: "invite" });
+  setEnv({ GLYPHSIG_VERIFY: "console", GLYPHSIG_REGISTRATION: "invite" });
   const inv = r.createInvite();
   reserveOk({ name: "alice", invite: inv });
   r.abandonSignup("alice");
@@ -113,13 +113,13 @@ test("abandoned signup frees the name and its invite", () => {
 });
 
 test("closed mode rejects signups", () => {
-  setEnv({ SEALPOST_REGISTRATION: "closed" });
+  setEnv({ GLYPHSIG_REGISTRATION: "closed" });
   const res = r.reserve({ name: "alice", email: "a@b.co", extensions: [] });
   assert.deepEqual([res.ok, (res as { code?: string }).code], [false, "forbidden"]);
 });
 
 test("grant flow: held -> granted, and verify reports it", () => {
-  setEnv({ SEALPOST_VERIFY: "off" });
+  setEnv({ GLYPHSIG_VERIFY: "off" });
   const kp = keypair();
   reserveOk({ name: "alice", publicKey: kp.publicKey, extensions: ["report"] });
   const rec = r.sign({ name: "alice", privateKeyB64: kp.privateKey, fileContent: "hello", extension: "report" });
@@ -146,7 +146,7 @@ test("expired pending signups free the name and extensions", () => {
 });
 
 test("rotation: new key, old signatures marked earlier, other sessions signed out, legacy seed erased", () => {
-  setEnv({ SEALPOST_VERIFY: "off" });
+  setEnv({ GLYPHSIG_VERIFY: "off" });
   const kp = keypair();
   reserveOk({ name: "alice", publicKey: kp.publicKey });
   r.getDb().prepare("UPDATE names SET private_key_seed = ?").run(kp.privateKey); // simulate legacy row
@@ -167,7 +167,7 @@ test("rotation: new key, old signatures marked earlier, other sessions signed ou
 });
 
 test("key backups are validated and stored opaquely", () => {
-  setEnv({ SEALPOST_VERIFY: "off" });
+  setEnv({ GLYPHSIG_VERIFY: "off" });
   const blob = JSON.stringify({ v: 1, salt: "AA==", iv: "AA==", ct: "AA==" });
   reserveOk({ name: "alice", keyBackup: blob });
   assert.equal(r.getKeyMaterial("alice").keyBackup, blob);
@@ -177,7 +177,7 @@ test("key backups are validated and stored opaquely", () => {
 });
 
 test("rejects malformed public keys and duplicate extension claims", () => {
-  setEnv({ SEALPOST_VERIFY: "off" });
+  setEnv({ GLYPHSIG_VERIFY: "off" });
   assert.equal(r.reserve({ name: "alice", email: "a@b.co", extensions: [], publicKey: "abc" }).ok, false);
   reserveOk({ name: "alice", extensions: ["report"] });
   const dup = r.reserve({ name: "bob", email: "b@b.co", extensions: ["report"] });
@@ -186,7 +186,7 @@ test("rejects malformed public keys and duplicate extension claims", () => {
 });
 
 test("browser and server payloads agree (WebCrypto signature verifies on the server)", async () => {
-  setEnv({ SEALPOST_VERIFY: "off" });
+  setEnv({ GLYPHSIG_VERIFY: "off" });
   const cc = await import("../lib/client-crypto.ts");
   const kp = await cc.generateKeypair();
   reserveOk({ name: "alice", publicKey: kp.publicKeyB64, extensions: ["doc"] });

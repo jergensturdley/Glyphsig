@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# One-time setup of a fresh Ubuntu 24.04 / Debian 12 VPS for Sealpost.
+# One-time setup of a fresh Ubuntu 24.04 / Debian 12 VPS for Glyphsig.
 # Usually run for you by: deploy/deploy.sh setup root@<host> <domain> <acme-email>
 # (it copies this directory to the server and runs this script as root).
 #
-# Installs Node 24, Caddy (automatic HTTPS), sqlite3; creates the sealpost user,
-# /opt/sealpost (code), /var/lib/sealpost (database + backups), /etc/sealpost.env,
+# Installs Node 24, Caddy (automatic HTTPS), sqlite3; creates the glyphsig user,
+# /opt/glyphsig (code), /var/lib/glyphsig (database + backups), /etc/glyphsig.env,
 # the systemd service and a nightly backup timer. Idempotent.
 set -euo pipefail
 
@@ -19,7 +19,7 @@ if [ "$(awk '/MemTotal/{print $2}' /proc/meminfo)" -lt 1900000 ] && ! swapon --s
   echo "==> 2G swapfile (low memory)"
   fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile
   grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
-  sysctl -q vm.swappiness=10 && echo 'vm.swappiness=10' > /etc/sysctl.d/99-sealpost.conf
+  sysctl -q vm.swappiness=10 && echo 'vm.swappiness=10' > /etc/sysctl.d/99-glyphsig.conf
 fi
 
 echo "==> packages"
@@ -41,32 +41,32 @@ if ! command -v caddy >/dev/null; then
 fi
 
 echo "==> user and directories"
-id sealpost >/dev/null 2>&1 || useradd --system --create-home --home-dir /opt/sealpost --shell /bin/bash sealpost
-install -d -o sealpost -g sealpost -m 755 /opt/sealpost /opt/sealpost/releases
-install -d -o sealpost -g sealpost -m 700 /var/lib/sealpost /var/lib/sealpost/backups
+id glyphsig >/dev/null 2>&1 || useradd --system --create-home --home-dir /opt/glyphsig --shell /bin/bash glyphsig
+install -d -o glyphsig -g glyphsig -m 755 /opt/glyphsig /opt/glyphsig/releases
+install -d -o glyphsig -g glyphsig -m 700 /var/lib/glyphsig /var/lib/glyphsig/backups
 
-if [ ! -f /etc/sealpost.env ]; then
-  echo "==> /etc/sealpost.env (edit it: SMTP, Stripe)"
-  sed -e "s|https://sealpost.example.com|https://$DOMAIN|" \
-      -e "s|^SEALPOST_ADMIN_TOKEN=.*|SEALPOST_ADMIN_TOKEN=$(openssl rand -hex 24)|" \
-      "$HERE/sealpost.env.example" > /etc/sealpost.env
-  chown root:sealpost /etc/sealpost.env
-  chmod 640 /etc/sealpost.env
+if [ ! -f /etc/glyphsig.env ]; then
+  echo "==> /etc/glyphsig.env (edit it: SMTP, Stripe)"
+  sed -e "s|https://glyphsig.example.com|https://$DOMAIN|" \
+      -e "s|^GLYPHSIG_ADMIN_TOKEN=.*|GLYPHSIG_ADMIN_TOKEN=$(openssl rand -hex 24)|" \
+      "$HERE/glyphsig.env.example" > /etc/glyphsig.env
+  chown root:glyphsig /etc/glyphsig.env
+  chmod 640 /etc/glyphsig.env
 fi
 
 echo "==> systemd"
-install -m 644 "$HERE/sealpost.service" /etc/systemd/system/sealpost.service
-install -m 644 "$HERE/sealpost-backup.service" /etc/systemd/system/sealpost-backup.service
-install -m 644 "$HERE/sealpost-backup.timer" /etc/systemd/system/sealpost-backup.timer
-install -m 755 "$HERE/backup.sh" /usr/local/bin/sealpost-backup
-install -m 755 "$HERE/sealpost-admin" /usr/local/bin/sealpost-admin
+install -m 644 "$HERE/glyphsig.service" /etc/systemd/system/glyphsig.service
+install -m 644 "$HERE/glyphsig-backup.service" /etc/systemd/system/glyphsig-backup.service
+install -m 644 "$HERE/glyphsig-backup.timer" /etc/systemd/system/glyphsig-backup.timer
+install -m 755 "$HERE/backup.sh" /usr/local/bin/glyphsig-backup
+install -m 755 "$HERE/glyphsig-admin" /usr/local/bin/glyphsig-admin
 systemctl daemon-reload
-systemctl enable --now sealpost-backup.timer >/dev/null
-systemctl enable sealpost.service >/dev/null
+systemctl enable --now glyphsig-backup.timer >/dev/null
+systemctl enable glyphsig.service >/dev/null
 
 echo "==> ssh: keys only"
 if [ -s /root/.ssh/authorized_keys ]; then
-  printf "PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\n" > /etc/ssh/sshd_config.d/00-sealpost.conf
+  printf "PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\n" > /etc/ssh/sshd_config.d/00-glyphsig.conf
   sshd -t && systemctl reload ssh
 else
   echo "   skipped: no root authorized_keys, password login left on"
@@ -89,7 +89,7 @@ cat <<EOF
 
 Server ready. Next:
   1. Point an A/AAAA record for $DOMAIN at this server.
-  2. Edit /etc/sealpost.env (SMTP for email codes; Stripe keys to charge for grants).
+  2. Edit /etc/glyphsig.env (SMTP for email codes; Stripe keys to charge for grants).
   3. From your machine, in the repo: deploy/deploy.sh root@<this-server>
-  Admin on the server: sealpost-admin list   (codes in console mode: journalctl -u sealpost)
+  Admin on the server: glyphsig-admin list   (codes in console mode: journalctl -u glyphsig)
 EOF

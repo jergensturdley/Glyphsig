@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
     try {
       await deliverCode(name, r.email, r.code, "signup");
     } catch (e) {
-      console.error("[sealpost] could not deliver signup code:", e);
+      console.error("[glyphsig] could not deliver signup code:", e);
     }
   }
   return NextResponse.json({ ok: true });

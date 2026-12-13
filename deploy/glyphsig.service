@@ -1,13 +1,13 @@
 [Unit]
-Description=Sealpost name registry
+Description=Glyphsig name registry
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-User=sealpost
-Group=sealpost
-WorkingDirectory=/opt/sealpost/current
-EnvironmentFile=/etc/sealpost.env
+User=glyphsig
+Group=glyphsig
+WorkingDirectory=/opt/glyphsig/current
+EnvironmentFile=/etc/glyphsig.env
 Environment=NODE_ENV=production
 ExecStart=/usr/bin/node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3000
 Restart=on-failure
@@ -18,7 +18,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/sealpost /opt/sealpost/releases
+ReadWritePaths=/var/lib/glyphsig /opt/glyphsig/releases
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true

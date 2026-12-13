@@ -25,7 +25,7 @@ function extension(body: Body): string | undefined | NextResponse {
 /**
  * POST /api/sign { name, privateKeyB64, content | contentB64, extension? }
  * Server-side signing for scripts. The key crosses the network; prefer the
- * dashboard or client/sealpost.js, which sign locally.
+ * dashboard or client/glyphsig.js, which sign locally.
  */
 export async function POST(req: NextRequest) {
   const body = await readBody(req);

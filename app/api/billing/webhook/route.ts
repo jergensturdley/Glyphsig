@@ -12,15 +12,15 @@ type Event = { id: string; type: string; data: { object: Record<string, unknown>
 
 function applySub(name: string | undefined, sub: Subscription) {
   const target = name ?? sub.metadata?.name ?? findNameBySubscription(sub.id)?.name;
-  if (!target) return console.warn(`[sealpost] subscription ${sub.id} has no matching name`);
+  if (!target) return console.warn(`[glyphsig] subscription ${sub.id} has no matching name`);
   const r = applySubscription(target, {
     id: sub.id,
     customer: sub.customer,
     status: sub.status,
     currentPeriodEnd: periodEnd(sub),
   });
-  if (!r.ok) console.warn(`[sealpost] billing for @${target}: ${r.error}`);
-  else console.log(`[sealpost] billing: @${target} is ${r.status} (subscription ${sub.status})`);
+  if (!r.ok) console.warn(`[glyphsig] billing for @${target}: ${r.error}`);
+  else console.log(`[glyphsig] billing: @${target} is ${r.status} (subscription ${sub.status})`);
 }
 
 /**
@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
     }
   } catch (e) {
     // Not recorded, so Stripe's retry gets another chance.
-    console.error(`[sealpost] webhook ${event.type} failed:`, e);
+    console.error(`[glyphsig] webhook ${event.type} failed:`, e);
     return NextResponse.json({ error: "processing failed" }, { status: 500 });
   }
   recordBillingEvent(event.id, event.type);

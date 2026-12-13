@@ -17,10 +17,10 @@ function load(id: string): PublicLink | null {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   await connection(); // statements are live data: read per request
   const l = load((await params).id);
-  if (!l) return { title: "Signed link not found · Sealpost" };
+  if (!l) return { title: "Signed link not found · Glyphsig" };
   const host = new URL(l.statement.url).hostname;
   return {
-    title: `${l.statement.signer} vouches for ${host} · Sealpost`,
+    title: `${l.statement.signer} vouches for ${host} · Glyphsig`,
     description: l.statement.note ?? `A signed statement by ${l.statement.signer} about ${l.statement.url}`,
     robots: { index: false },
   };

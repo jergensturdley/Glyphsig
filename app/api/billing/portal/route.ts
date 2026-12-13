@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
   try {
     return NextResponse.json({ url: await createPortal(s.reg.stripeCustomer, req.nextUrl.origin) });
   } catch (e) {
-    console.error("[sealpost] portal failed:", e);
+    console.error("[glyphsig] portal failed:", e);
     return bad("Billing is unavailable right now.", 502);
   }
 }

@@ -16,7 +16,7 @@ function subscribe(cb: () => void) {
 }
 
 /** Runs before paint (inlined in <head>) so the stored theme never flashes. */
-export const THEME_BOOT = `try{var t=localStorage.getItem("sealpost-theme");if(t==="light")document.documentElement.dataset.theme="light"}catch(e){}`;
+export const THEME_BOOT = `try{var t=localStorage.getItem("glyphsig-theme");if(t==="light")document.documentElement.dataset.theme="light"}catch(e){}`;
 
 export default function ThemeToggle() {
   const theme = useSyncExternalStore(subscribe, read, () => "dark" as Theme);
@@ -31,7 +31,7 @@ export default function ThemeToggle() {
         if (next === "light") document.documentElement.dataset.theme = "light";
         else delete document.documentElement.dataset.theme;
         try {
-          localStorage.setItem("sealpost-theme", next);
+          localStorage.setItem("glyphsig-theme", next);
         } catch {
           /* private mode */
         }

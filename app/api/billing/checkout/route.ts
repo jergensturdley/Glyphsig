@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
     });
     return NextResponse.json({ url });
   } catch (e) {
-    console.error("[sealpost] checkout failed:", e);
+    console.error("[glyphsig] checkout failed:", e);
     return bad(e instanceof StripeError ? "Payments are unavailable right now." : "Checkout failed.", 502);
   }
 }

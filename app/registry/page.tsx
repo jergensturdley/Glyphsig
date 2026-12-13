@@ -1,8 +1,8 @@
 import RegistryBrowser from "@/components/RegistryBrowser";
 
 export const metadata = {
-  title: "Registry · Sealpost",
-  description: "Look up names and extension ownership in the Sealpost registry.",
+  title: "Registry · Glyphsig",
+  description: "Look up names and extension ownership in the Glyphsig registry.",
 };
 
 export default function RegistryPage() {

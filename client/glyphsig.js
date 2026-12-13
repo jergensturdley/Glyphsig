@@ -1,15 +1,15 @@
 #!/usr/bin/env node
-// Sealpost offline client.
-// Sign and verify files with Sealpost Ed25519 registry keys, fully offline.
+// Glyphsig offline client.
+// Sign and verify files with Glyphsig Ed25519 registry keys, fully offline.
 // No dependencies — uses node:crypto only. Canonical payload format matches
 // lib/registry.ts and lib/client-crypto.ts exactly:
-//   header = "sealpost/v1\n<signer>\n[.<extension>]\n<sha256-of-file-hex>\n"
+//   header = "glyphsig/v1\n<signer>\n[.<extension>]\n<sha256-of-file-hex>\n"
 //   payload = header + file bytes.
 //
 // Usage:
-//   sealpost sign   --name <name> --key <base64-private-key> --file <path> [--ext <ext>] [--out <sidecar>]
-//   sealpost verify --name <name> --key <base64-public-key>  --file <path> [--ext <ext>] [--sidecar <path>]
-//   sealpost keygen                          # generate a fresh keypair (print both)
+//   glyphsig sign   --name <name> --key <base64-private-key> --file <path> [--ext <ext>] [--out <sidecar>]
+//   glyphsig verify --name <name> --key <base64-public-key>  --file <path> [--ext <ext>] [--sidecar <path>]
+//   glyphsig keygen                          # generate a fresh keypair (print both)
 //
 // Exit codes: 0 ok, 1 error, 2 verification failed.
 
@@ -38,7 +38,7 @@ function parseArgs(argv) {
 
 function buildPayload(signer, fileBytes, extension) {
   const digest = crypto.createHash("sha256").update(fileBytes).digest("hex");
-  const header = `sealpost/v1\n${signer}\n${extension ? `.${extension}` : ""}\n${digest}\n`;
+  const header = `glyphsig/v1\n${signer}\n${extension ? `.${extension}` : ""}\n${digest}\n`;
   return Buffer.concat([Buffer.from(header), fileBytes]);
 }
 
@@ -170,7 +170,7 @@ function main() {
       cmdKeygen();
       break;
     default:
-      console.error(`sealpost — offline signing client\n\nCommands:\n  sign    Sign a file\n  verify  Verify a file\n  keygen  Generate a fresh Ed25519 keypair\n\nRun 'sealpost <command> --help' for options.`);
+      console.error(`glyphsig — offline signing client\n\nCommands:\n  sign    Sign a file\n  verify  Verify a file\n  keygen  Generate a fresh Ed25519 keypair\n\nRun 'glyphsig <command> --help' for options.`);
       process.exit(cmd ? 1 : 0);
   }
 }

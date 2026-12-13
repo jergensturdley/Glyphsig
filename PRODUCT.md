@@ -17,7 +17,7 @@ Recipients who only verify a file are a secondary audience: they arrive with a f
 
 ## Product Purpose
 
-Sealpost is a name registry plus Ed25519 file signing. A person claims a @name, gets a keypair bound to it, signs files, and ships a `.seal` sidecar. Anyone can verify the file against the registry's public key for that name. Success: signing and verifying each feel like a single action.
+Glyphsig is a name registry plus Ed25519 file signing. A person claims a @name, gets a keypair bound to it, signs files, and ships a `.seal` sidecar. Anyone can verify the file against the registry's public key for that name. Success: signing and verifying each feel like a single action.
 
 ## Positioning
 
@@ -25,7 +25,7 @@ The signature binds a human-readable @name (and optionally a custom extension li
 
 ## Operating Context
 
-- Signing happens in the browser dashboard or with the zero-dependency CLI (`client/sealpost.js`).
+- Signing happens in the browser dashboard or with the zero-dependency CLI (`client/glyphsig.js`).
 - Verification needs the file, its `.seal` sidecar, and the signer's public key from the registry.
 - Instances run as public registries (email codes) or private ones (operator-relayed codes, invites, auto-grant). Operators use `npm run admin`.
 
@@ -39,7 +39,7 @@ The signature binds a human-readable @name (and optionally a custom extension li
 
 ## Brand Commitments
 
-- Name: Sealpost. Apache-2.0, no analytics, no tracking, self-hostable.
+- Name: Glyphsig. Apache-2.0, no analytics, no tracking, self-hostable.
 - Interaction commitment (user, confirmed): the core UX is one drop zone. Drop a file to sign it; drop a file plus its `.seal` to verify it.
 - Theme commitment (user, confirmed): dark by default, with a light toggle.
 

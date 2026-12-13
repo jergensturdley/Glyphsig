@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Run the Glyphsig admin CLI on the server with the service's settings:
+#   glyphsig-admin list | grant <name> | invite 5 team | ...
+set -euo pipefail
+[ "$(id -u)" -eq 0 ] || exec sudo "$0" "$@"
+# Parse /etc/glyphsig.env literally, the way systemd does (no shell expansion).
+while IFS= read -r line || [ -n "$line" ]; do
+  [[ $line =~ ^[A-Za-z_][A-Za-z0-9_]*= ]] && export "$line"
+done < /etc/glyphsig.env
+cd /opt/glyphsig/current
+exec runuser -u glyphsig -- npm run -s admin -- "$@"

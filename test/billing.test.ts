@@ -5,13 +5,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sealpost-billing-"));
-process.env.SEALPOST_DB = path.join(dir, "registry.db");
-process.env.SEALPOST_VERIFY = "off";
-process.env.SEALPOST_AUTO_GRANT = "1";
-process.env.SEALPOST_STRIPE_SECRET_KEY = "sk_test_x";
-process.env.SEALPOST_STRIPE_WEBHOOK_SECRET = "whsec_test";
-process.env.SEALPOST_STRIPE_PRICE_ID = "price_x";
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "glyphsig-billing-"));
+process.env.GLYPHSIG_DB = path.join(dir, "registry.db");
+process.env.GLYPHSIG_VERIFY = "off";
+process.env.GLYPHSIG_AUTO_GRANT = "1";
+process.env.GLYPHSIG_STRIPE_SECRET_KEY = "sk_test_x";
+process.env.GLYPHSIG_STRIPE_WEBHOOK_SECRET = "whsec_test";
+process.env.GLYPHSIG_STRIPE_PRICE_ID = "price_x";
 
 const r = await import("../lib/registry.ts");
 const s = await import("../lib/stripe.ts");

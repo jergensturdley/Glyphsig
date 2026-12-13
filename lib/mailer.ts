@@ -1,4 +1,4 @@
-// Delivers one-time verification codes according to SEALPOST_VERIFY.
+// Delivers one-time verification codes according to GLYPHSIG_VERIFY.
 import { getConfig } from "./config.ts";
 
 export type CodePurpose = "signup" | "signin";
@@ -11,7 +11,7 @@ export async function deliverCode(
 ): Promise<void> {
   const cfg = getConfig();
   const subject =
-    purpose === "signup" ? `Confirm @${name} on Sealpost` : `Your Sealpost sign-in code for @${name}`;
+    purpose === "signup" ? `Confirm @${name} on Glyphsig` : `Your Glyphsig sign-in code for @${name}`;
   const text =
     `Your code is ${code}\n\n` +
     `It expires in 10 minutes. If you didn't request it, ignore this email; ` +
@@ -19,7 +19,7 @@ export async function deliverCode(
 
   if (cfg.verify === "off") return;
   if (cfg.verify === "console") {
-    console.log(`[sealpost] ${purpose} code for @${name} <${email}>: ${code} (expires in 10 min)`);
+    console.log(`[glyphsig] ${purpose} code for @${name} <${email}>: ${code} (expires in 10 min)`);
     return;
   }
   const nodemailer = await import("nodemailer");

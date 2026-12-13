@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "Docs · Sealpost",
+  title: "Docs · Glyphsig",
   description:
-    "Sealpost API reference: name registration, extensions, Ed25519 signing and verification.",
+    "Glyphsig API reference: name registration, extensions, Ed25519 signing and verification.",
 };
 
 const ENDPOINTS = [
@@ -96,7 +96,7 @@ export default function DocsPage() {
       <h1 className="font-display text-3xl sm:text-4xl">Docs</h1>
       <p className="mt-4 text-[var(--ink-muted)]">
         All endpoints are JSON. Storage is a local SQLite file
-        ({"data/registry.db"}, overridable with SEALPOST_DB).
+        ({"data/registry.db"}, overridable with GLYPHSIG_DB).
       </p>
 
       <div className="mt-12 divide-y divide-[var(--line)]">
@@ -120,7 +120,7 @@ export default function DocsPage() {
         Signatures are Ed25519 over a canonical payload:
       </p>
       <pre className="font-mono-u mt-4 overflow-x-auto rounded-lg border border-[var(--line)] bg-[var(--ground-deep)] p-4 text-sm">
-{`sealpost/v1
+{`glyphsig/v1
 @name
 [.extension]
 <sha256-of-file-hex>
@@ -145,15 +145,15 @@ export default function DocsPage() {
       </p>
       <p className="mt-3 text-sm leading-6 text-[var(--ink-muted)]">
         For offline use, the{" "}
-        <span className="font-mono-u">client/sealpost.js</span> CLI signs and
+        <span className="font-mono-u">client/glyphsig.js</span> CLI signs and
         verifies with the same canonical payload, zero dependencies:
       </p>
       <pre className="font-mono-u mt-4 overflow-x-auto rounded-lg border border-[var(--line)] bg-[var(--ground-deep)] p-4 text-sm">
 {`# sign a file (writes <file>.seal)
-node client/sealpost.js sign --name alice --key <priv> --file ./doc.pdf
+node client/glyphsig.js sign --name alice --key <priv> --file ./doc.pdf
 
 # verify offline (needs only the public key)
-node client/sealpost.js verify --name alice --key <pub> --file ./doc.pdf`}
+node client/glyphsig.js verify --name alice --key <pub> --file ./doc.pdf`}
       </pre>
 
       <h2 className="font-display mt-14 text-2xl">Self-hosting</h2>
@@ -163,21 +163,21 @@ node client/sealpost.js verify --name alice --key <pub> --file ./doc.pdf`}
       </p>
       <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-6 text-[var(--ink-muted)]">
         <li>
-          <span className="font-mono-u">SEALPOST_VERIFY=smtp</span> with{" "}
-          <span className="font-mono-u">SEALPOST_SMTP_URL</span>: one-time codes by email. For public instances.
+          <span className="font-mono-u">GLYPHSIG_VERIFY=smtp</span> with{" "}
+          <span className="font-mono-u">GLYPHSIG_SMTP_URL</span>: one-time codes by email. For public instances.
         </li>
         <li>
-          <span className="font-mono-u">SEALPOST_VERIFY=console</span>: codes go to the server log and the operator
+          <span className="font-mono-u">GLYPHSIG_VERIFY=console</span>: codes go to the server log and the operator
           passes them on, or approves with <span className="font-mono-u">npm run admin -- verify &lt;name&gt;</span>.
           For private instances without mail. This is the default when no SMTP server is configured.
         </li>
         <li>
-          <span className="font-mono-u">SEALPOST_VERIFY=off</span>: name and email are enough to sign in. Only for a
+          <span className="font-mono-u">GLYPHSIG_VERIFY=off</span>: name and email are enough to sign in. Only for a
           single user or a fully trusted network.
         </li>
         <li>
-          <span className="font-mono-u">SEALPOST_REGISTRATION=open | invite | closed</span>, and{" "}
-          <span className="font-mono-u">SEALPOST_AUTO_GRANT=1</span> to grant names as soon as they are verified.
+          <span className="font-mono-u">GLYPHSIG_REGISTRATION=open | invite | closed</span>, and{" "}
+          <span className="font-mono-u">GLYPHSIG_AUTO_GRANT=1</span> to grant names as soon as they are verified.
         </li>
       </ul>
       <p className="mt-3 text-sm leading-6 text-[var(--ink-muted)]">

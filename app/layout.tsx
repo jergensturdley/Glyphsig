@@ -15,7 +15,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Sealpost: sign files with your name",
+  title: "Glyphsig: sign files with your name",
   description:
     "Sign files with an Ed25519 key bound to your @name and let anyone verify them against an open registry. Self-hostable, Apache-2.0.",
 };
@@ -47,7 +47,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <div className="mx-auto flex h-14 max-w-5xl items-center gap-2 px-5 sm:px-6">
             <Link href="/" className="mr-auto flex items-center gap-2 font-semibold tracking-tight">
               <Mark />
-              Sealpost
+              Glyphsig
             </Link>
             <nav className="flex items-center gap-1 text-sm">
               <Link href="/links" className="btn btn-ghost min-h-9 whitespace-nowrap px-3">
@@ -67,7 +67,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <main className="flex-1">{children}</main>
         <footer className="mt-24 border-t border-[var(--line)]">
           <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-5 py-6 text-sm text-[var(--ink-2)] sm:px-6">
-            <span>Sealpost · Apache-2.0 · no analytics · self-hostable</span>
+            <span>Glyphsig · Apache-2.0 · no analytics · self-hostable</span>
             <span>A held name is reserved, not yet granted.</span>
           </div>
         </footer>

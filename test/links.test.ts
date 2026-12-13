@@ -7,9 +7,9 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sealpost-links-"));
-process.env.SEALPOST_DB = path.join(dir, "registry.db");
-process.env.SEALPOST_VERIFY = "off";
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "glyphsig-links-"));
+process.env.GLYPHSIG_DB = path.join(dir, "registry.db");
+process.env.GLYPHSIG_VERIFY = "off";
 
 const r = await import("../lib/registry.ts");
 const L = await import("../lib/links.ts");
@@ -153,13 +153,13 @@ test("snapshot: hashes the body, follows redirects, refuses localhost unless all
     // IP literals skip DNS, so they need their own check (cloud metadata, loopback, v6).
     for (const u of [`http://127.0.0.1:${port}/file`, "http://169.254.169.254/latest/meta-data/", `http://[::1]:${port}/`, "http://[::ffff:127.0.0.1]/"])
       await assert.rejects(snap.takeSnapshot(u), /private network|no domain/, u);
-    process.env.SEALPOST_SNAPSHOT_ALLOW_PRIVATE = "1";
+    process.env.GLYPHSIG_SNAPSHOT_ALLOW_PRIVATE = "1";
     const s = await snap.takeSnapshot(`http://localhost:${port}/go`);
     assert.equal(s.url, `http://localhost:${port}/file`);
     assert.equal(s.redirected, true);
     assert.equal(s.sha256, crypto.createHash("sha256").update("release bytes").digest("hex"));
   } finally {
-    delete process.env.SEALPOST_SNAPSHOT_ALLOW_PRIVATE;
+    delete process.env.GLYPHSIG_SNAPSHOT_ALLOW_PRIVATE;
     srv.close();
   }
 });

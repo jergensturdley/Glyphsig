@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Sealpost operator CLI. Works directly on the SQLite file, so it needs no
+// Glyphsig operator CLI. Works directly on the SQLite file, so it needs no
 // admin token and no running server. Run from the project root:
 //   npm run admin -- <command> [args]
-// Honors SEALPOST_DB like the server does.
+// Honors GLYPHSIG_DB like the server does.
 import {
   adminVerify,
   closeDb,
@@ -23,7 +23,7 @@ import {
 } from "../lib/registry.ts";
 import { getConfig } from "../lib/config.ts";
 
-const HELP = `sealpost admin
+const HELP = `glyphsig admin
 
   list [pending|held|granted]   registrations (with email and verification)
   verify <name>                 approve a pending signup without its code

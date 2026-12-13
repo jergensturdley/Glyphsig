@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
     try {
       await deliverCode(result.name, email.trim(), result.verificationCode, "signup");
     } catch (e) {
-      console.error("[sealpost] could not deliver signup code:", e);
+      console.error("[glyphsig] could not deliver signup code:", e);
       abandonSignup(result.name);
       return bad("could not send the verification email; try again later", 502);
     }

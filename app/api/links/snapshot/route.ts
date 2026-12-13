@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(await takeSnapshot(url));
   } catch (e) {
     if (e instanceof SnapshotError || e instanceof LinkError) return bad(e.message, 422);
-    console.error("[sealpost] snapshot failed:", e);
+    console.error("[glyphsig] snapshot failed:", e);
     return bad("Could not fetch that link.", 502);
   }
 }

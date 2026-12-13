@@ -2,9 +2,9 @@
 # Consistent online backup of the SQLite database, gzipped, 14 kept.
 # Copy the backups directory off the server too (rsync, restic, a bucket).
 set -euo pipefail
-DB="${SEALPOST_DB:-/var/lib/sealpost/registry.db}"
-OUT="${SEALPOST_BACKUP_DIR:-/var/lib/sealpost/backups}"
-KEEP="${SEALPOST_BACKUP_KEEP:-14}"
+DB="${GLYPHSIG_DB:-/var/lib/glyphsig/registry.db}"
+OUT="${GLYPHSIG_BACKUP_DIR:-/var/lib/glyphsig/backups}"
+KEEP="${GLYPHSIG_BACKUP_KEEP:-14}"
 [ -f "$DB" ] || { echo "no database at $DB yet"; exit 0; }
 mkdir -p "$OUT"
 F="$OUT/registry-$(date +%Y%m%d-%H%M%S).db"

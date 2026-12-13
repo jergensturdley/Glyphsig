@@ -1,9 +1,10 @@
-// Persistent registry backend for Sealpost.
+// Persistent registry backend for Glyphsig.
 // SQLite-backed: names (pending/held/granted), custom extensions (unique
 // ownership), Ed25519 public keys, email verification codes, invites and
 // sessions. Private keys are never stored in plaintext: keys are generated
 // client-side, and the only key material the server may hold is an optional
 // passphrase-encrypted backup it cannot read.
+import "./env.ts";
 import Database from "better-sqlite3";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -18,7 +19,7 @@ export const MAX_EXTENSIONS = 10;
 
 /** Names nobody can register: operator, infrastructure and impersonation bait. */
 export const RESERVED_NAMES = new Set([
-  "admin", "administrator", "root", "system", "sealpost", "registry", "support",
+  "admin", "administrator", "root", "system", "glyphsig", "registry", "support",
   "security", "abuse", "postmaster", "hostmaster", "webmaster", "noreply",
   "no-reply", "help", "api", "www", "mail", "official", "staff", "moderator",
 ]);
@@ -26,7 +27,7 @@ export const RESERVED_NAMES = new Set([
 export const CODE_TTL_MS = 10 * 60 * 1000;
 export const CODE_MAX_ATTEMPTS = 5;
 export const PENDING_TTL_MS = 30 * 60 * 1000;
-export const SESSION_COOKIE = "sealpost_session";
+export const SESSION_COOKIE = "glyphsig_session";
 export const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 
 export type NameClass = "individual" | "business" | "institution";
@@ -68,7 +69,7 @@ const fail = (code: Fail["code"], error: string): Fail => ({ ok: false, code, er
 let db: Database.Database | null = null;
 
 export function dbPath(): string {
-  return process.env.SEALPOST_DB ?? path.join(process.cwd(), "data", "registry.db");
+  return process.env.GLYPHSIG_DB ?? path.join(process.cwd(), "data", "registry.db");
 }
 
 export function getDb(): Database.Database {
@@ -181,7 +182,7 @@ export function closeDb(): void {
 // ---------- helpers ----------
 
 export function mintHoldId(): string {
-  return `SP-${Date.now().toString(36).toUpperCase()}-${crypto
+  return `GS-${Date.now().toString(36).toUpperCase()}-${crypto
     .randomBytes(3)
     .toString("hex")
     .toUpperCase()}`;
@@ -637,11 +638,11 @@ export interface SignatureRecord {
 
 /**
  * Canonical payload: header line + file bytes.
- * header = "sealpost/v1\n<signer>\n[.<extension>]\n<sha256-of-file-hex>\n"
+ * header = "glyphsig/v1\n<signer>\n[.<extension>]\n<sha256-of-file-hex>\n"
  */
 export function buildPayload(signer: string, fileBytes: Buffer, extension?: string): Buffer {
   const digest = crypto.createHash("sha256").update(fileBytes).digest("hex");
-  const header = `sealpost/v1\n${signer}\n${extension ? `.${extension}` : ""}\n${digest}\n`;
+  const header = `glyphsig/v1\n${signer}\n${extension ? `.${extension}` : ""}\n${digest}\n`;
   return Buffer.concat([Buffer.from(header), fileBytes]);
 }
 
@@ -812,7 +813,7 @@ export type SignInStep =
  * Step 1 of sign-in. With verification on, a code is issued only when name and
  * email match an active registration, and the caller always gets the same
  * answer, so this does not reveal which names or emails exist.
- * With SEALPOST_VERIFY=off a match signs in directly.
+ * With GLYPHSIG_VERIFY=off a match signs in directly.
  */
 export function requestSignIn(name: string, email: string): SignInStep | Fail {
   const n = getName(name.toLowerCase());

@@ -1,7 +1,7 @@
-// Client-side Sealpost signing/verification.
+// Client-side Glyphsig signing/verification.
 // Runs entirely in the browser — the private key never leaves the page.
 // Canonical payload format matches lib/registry.ts (server) exactly:
-//   header = "sealpost/v1\n<signer>\n[.<extension>]\n<sha256-of-file-hex>\n"
+//   header = "glyphsig/v1\n<signer>\n[.<extension>]\n<sha256-of-file-hex>\n"
 //   payload = header + file bytes, signed with Ed25519.
 
 export interface SignatureRecord {
@@ -136,7 +136,7 @@ export async function buildPayload(
   extension?: string,
 ): Promise<Uint8Array> {
   const digest = await sha256Hex(fileBytes);
-  const header = `sealpost/v1\n${signer}\n${
+  const header = `glyphsig/v1\n${signer}\n${
     extension ? `.${extension}` : ""
   }\n${digest}\n`;
   const headerBytes = new TextEncoder().encode(header);

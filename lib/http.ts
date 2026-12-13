@@ -63,7 +63,7 @@ export function rateLimited(key: string, max: number, windowMs: number): boolean
 /**
  * Per-client limit. Without a trusted proxy header the client is unknown and
  * every visitor shares one bucket, so that bucket gets 10x the allowance;
- * per-name limits still apply. Run behind a proxy with SEALPOST_TRUST_PROXY=1
+ * per-name limits still apply. Run behind a proxy with GLYPHSIG_TRUST_PROXY=1
  * for real per-IP limits.
  */
 export function ipLimited(req: NextRequest, scope: string, max: number, windowMs: number): boolean {

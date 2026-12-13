@@ -150,6 +150,9 @@ test("snapshot: hashes the body, follows redirects, refuses localhost unless all
   const port = (srv.address() as { port: number }).port;
   try {
     await assert.rejects(snap.takeSnapshot(`http://localhost:${port}/file`), /private network/);
+    // IP literals skip DNS, so they need their own check (cloud metadata, loopback, v6).
+    for (const u of [`http://127.0.0.1:${port}/file`, "http://169.254.169.254/latest/meta-data/", `http://[::1]:${port}/`, "http://[::ffff:127.0.0.1]/"])
+      await assert.rejects(snap.takeSnapshot(u), /private network|no domain/, u);
     process.env.SEALPOST_SNAPSHOT_ALLOW_PRIVATE = "1";
     const s = await snap.takeSnapshot(`http://localhost:${port}/go`);
     assert.equal(s.url, `http://localhost:${port}/file`);

@@ -69,6 +69,10 @@ const guardedLookup: net.LookupFunction = (hostname, options, callback) => {
 };
 
 function getOnce(url: URL): Promise<{ status: number; location?: string; type: string; body?: Buffer }> {
+  // IP literals never reach the lookup hook, so check them here.
+  const literal = url.hostname.replace(/^\[|\]$/g, "");
+  if (net.isIP(literal) && isPrivateAddress(literal) && !allowPrivate())
+    return Promise.reject(new SnapshotError("That address points at a private network."));
   return new Promise((resolve, reject) => {
     const lib = url.protocol === "https:" ? https : http;
     const req = lib.get(

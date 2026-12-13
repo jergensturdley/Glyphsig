@@ -7,3 +7,6 @@ data/
 
 # design review captures
 .impeccable/review/
+
+# extension builds (npm run ext:store)
+dist/

@@ -1,0 +1,4 @@
+{
+  "//": "Marks lib.js as an ES module for Node (tests, packaging). Not shipped.",
+  "type": "module"
+}

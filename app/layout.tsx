@@ -68,7 +68,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <footer className="mt-24 border-t border-[var(--line)]">
           <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-5 py-6 text-sm text-[var(--ink-2)] sm:px-6">
             <span>Glyphsig · Apache-2.0 · no analytics · self-hostable</span>
-            <span>A held name is reserved, not yet granted.</span>
+            <span>
+              A held name is reserved, not yet granted. ·{" "}
+              <Link href="/privacy" className="underline underline-offset-2 hover:text-[var(--ink)]">
+                Privacy
+              </Link>
+            </span>
           </div>
         </footer>
       </body>

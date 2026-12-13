@@ -9,7 +9,11 @@
     "start": "next start",
     "lint": "eslint",
     "admin": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/admin.ts",
-    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/"
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/",
+    "ext:check": "node scripts/extension.mjs check",
+    "ext:package": "node scripts/extension.mjs package",
+    "ext:assets": "node scripts/extension.mjs assets",
+    "ext:store": "node scripts/extension.mjs store"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",
@@ -27,6 +31,7 @@
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
+    "playwright-core": "^1.66.0",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
   }

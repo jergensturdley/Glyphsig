@@ -1,0 +1,84 @@
+name: Extension
+
+# Rebuild the Chrome extension and its Web Store package whenever anything it
+# ships or mirrors changes. A new manifest version becomes a GitHub release
+# with the zip and store assets attached, ready to upload to the dashboard.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "extension/**"
+      - "lib/link-statement.ts"
+      - "lib/link-copy.ts"
+      - "app/api/links/lookup/**"
+      - "scripts/extension.mjs"
+      - "test/extension.test.ts"
+      - ".github/workflows/extension.yml"
+  pull_request:
+    paths:
+      - "extension/**"
+      - "lib/link-statement.ts"
+      - "lib/link-copy.ts"
+      - "app/api/links/lookup/**"
+      - "scripts/extension.mjs"
+      - "test/extension.test.ts"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Tests (extension logic must match the server)
+        run: npm test
+
+      - name: Was the version bumped for this change?
+        run: |
+          npm run -s ext:check -- --strict
+          v=$(node -p "require('./extension/manifest.json').version")
+          if git rev-parse -q --verify "refs/tags/extension-v$v" >/dev/null &&
+             ! git diff --quiet "extension-v$v" HEAD -- extension ':!extension/store' ':!extension/README.md'; then
+            echo "::error::extension/ changed since extension-v$v was released. Run: npm run ext:store -- --bump patch"
+            exit 1
+          fi
+
+      - name: Chromium for store screenshots
+        run: npx playwright-core install --with-deps chromium
+
+      - name: Build store package
+        run: npm run -s ext:store -- --force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glyphsig-extension-store
+          path: dist/extension/
+          if-no-files-found: error
+
+      - name: Release a new version
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(node -p "require('./extension/manifest.json').version")
+          tag="extension-v$v"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag already released"
+          else
+            gh release create "$tag" dist/extension/*.zip dist/extension/*.png dist/extension/LISTING.md \
+              --title "Extension v$v" \
+              --notes "Chrome Web Store package for Glyphsig extension v$v. Upload the zip in the developer dashboard; LISTING.md has the listing text."
+          fi

@@ -13,6 +13,55 @@ export interface SignatureRecord {
   createdAt: string;
 }
 
+/** Raised when the signing key can't be used — always actionable text. */
+export class SigningKeyError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SigningKeyError";
+  }
+}
+
+/**
+ * Import a base64 Ed25519 signing key for WebCrypto, validating its shape so a
+ * bad key yields a clear message instead of a raw engine DataError such as
+ * "The key is not of the expected type" (WebKit) or "Invalid keyData" (V8).
+ * The registry stores a raw 32-byte seed; WebCrypto needs the PKCS#8 wrapper.
+ */
+export async function importSigningKey(privateKeyB64: string): Promise<CryptoKey> {
+  if (!privateKeyB64 || typeof privateKeyB64 !== "string") {
+    throw new SigningKeyError("No signing key was provided.");
+  }
+  let raw: Uint8Array;
+  try {
+    raw = b64ToBytes(privateKeyB64.trim());
+  } catch {
+    throw new SigningKeyError(
+      "The signing key is not valid base64. Paste the base64 key issued at signup.",
+    );
+  }
+  if (raw.length !== 32) {
+    throw new SigningKeyError(
+      `The signing key is ${raw.length} bytes, but an Ed25519 seed must be 32 bytes. ` +
+        "It may be from an older version or a different key — check the key you pasted.",
+    );
+  }
+  try {
+    return await crypto.subtle.importKey(
+      "pkcs8",
+      pkcs8Der(raw) as BufferSource,
+      { name: "Ed25519", namedCurve: "Ed25519" },
+      false,
+      ["sign"],
+    );
+  } catch {
+    throw new SigningKeyError(
+      "The browser rejected this key as an Ed25519 private key. It must be the " +
+        "32-byte base64 seed issued at signup — not a public key, not a full " +
+        "DER/PEM export, and not a hex string.",
+    );
+  }
+}
+
 function b64ToBytes(b64: string): Uint8Array {
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);
@@ -61,16 +110,18 @@ function spkiDer(raw32: Uint8Array): Uint8Array {
 export async function publicKeyFromPrivate(
   privateKeyB64: string,
 ): Promise<string> {
-  const raw = b64ToBytes(privateKeyB64);
-  if (raw.length !== 32) throw new Error("private key must be 32 raw bytes");
-  const key = await crypto.subtle.importKey(
+  // Validate the key shape first (throws SigningKeyError with clear text).
+  await importSigningKey(privateKeyB64);
+  const raw = b64ToBytes(privateKeyB64.trim());
+  // Re-import as extractable so we can read the public half.
+  const extractableKey = await crypto.subtle.importKey(
     "pkcs8",
     pkcs8Der(raw) as BufferSource,
     { name: "Ed25519", namedCurve: "Ed25519" },
     true,
     ["sign"],
   );
-  const spki = await crypto.subtle.exportKey("spki", key);
+  const spki = await crypto.subtle.exportKey("spki", extractableKey);
   const der = new Uint8Array(spki);
   return bytesToB64(der.subarray(der.length - 32));
 }
@@ -100,15 +151,7 @@ export async function signFile(
   extension?: string,
 ): Promise<SignatureRecord> {
   const name = signer.replace(/^@/, "").toLowerCase();
-  const raw = b64ToBytes(privateKeyB64);
-  if (raw.length !== 32) throw new Error("private key must be 32 raw bytes");
-  const key = await crypto.subtle.importKey(
-    "pkcs8",
-    pkcs8Der(raw) as BufferSource,
-    { name: "Ed25519", namedCurve: "Ed25519" },
-    false,
-    ["sign"],
-  );
+  const key = await importSigningKey(privateKeyB64);
   const payload = await buildPayload(`@${name}`, fileBytes, extension);
   const sig = await crypto.subtle.sign(
     "Ed25519",

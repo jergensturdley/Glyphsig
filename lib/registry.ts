@@ -302,6 +302,33 @@ export function getExtension(ext: string): RegistryExtension | undefined {
   return r && toExt(r);
 }
 
+/** Claim another extension for an existing (verified) name. */
+export function addExtension(owner: string, ext: string): { ok: true; extensions: string[] } | Fail {
+  const n = getName(owner);
+  if (!n || n.status === "pending") return fail("not_found", "no active registration");
+  const e = ext.toLowerCase().replace(/^\./, "");
+  if (!EXT_RE.test(e)) return fail("invalid", "use 1-30 lowercase letters, digits or single hyphens");
+  const d = getDb();
+  return d.transaction(() => {
+    const owned = listExtensionsFor(owner);
+    if (owned.some((x) => x.ext === e)) return { ok: true as const, extensions: owned.map((x) => x.ext) };
+    if (owned.length >= MAX_EXTENSIONS) return fail("conflict", `you already have the maximum of ${MAX_EXTENSIONS}`);
+    const taken = getExtension(e);
+    if (taken) return fail("conflict", `${e}. is already owned by @${taken.owner}`);
+    d.prepare("INSERT INTO extensions (ext, owner, price, created_at) VALUES (?, ?, 0, ?)").run(e, owner, new Date().toISOString());
+    return { ok: true as const, extensions: listExtensionsFor(owner).map((x) => x.ext) };
+  })();
+}
+
+/** Give an extension up. Seals made with it stop verifying, and anyone can claim it. */
+export function removeExtension(owner: string, ext: string): { ok: true; extensions: string[] } | Fail {
+  const e = ext.toLowerCase().replace(/^\./, "");
+  const taken = getExtension(e);
+  if (!taken || taken.owner !== owner) return fail("not_found", `you don't own ${e}.`);
+  getDb().prepare("DELETE FROM extensions WHERE ext = ? AND owner = ?").run(e, owner);
+  return { ok: true, extensions: listExtensionsFor(owner).map((x) => x.ext) };
+}
+
 // ---------- one-time codes ----------
 
 function hashCode(name: string, purpose: CodePurpose, code: string): string {
@@ -700,17 +727,19 @@ export interface VerifyResult {
   /** Registry status of the signer; "held" = valid key, ownership not granted yet. */
   status?: HoldStatus;
   granted?: boolean;
+  /**
+   * For extension signatures: whether the signer still holds the extension.
+   * The signature stays valid after an extension is given up (the signer's key
+   * made it), but the label is no longer current.
+   */
+  extensionHeld?: boolean;
 }
 
 export function verify(input: VerifyInput): VerifyResult {
   const name = input.signer.replace(/^@/, "").toLowerCase();
   const n = getName(name);
   if (!n || n.status === "pending") return { ok: false, reason: "signer not in registry" };
-  if (input.extension) {
-    const ext = getExtension(input.extension);
-    if (!ext || ext.owner !== name)
-      return { ok: false, reason: `.${input.extension} not owned by @${name}`, status: n.status };
-  }
+  const extensionHeld = input.extension ? getExtension(input.extension)?.owner === name : undefined;
   const fileBytes =
     typeof input.fileContent === "string" ? Buffer.from(input.fileContent, "utf8") : input.fileContent;
   const payload = buildPayload(`@${n.name}`, fileBytes, input.extension);
@@ -718,7 +747,7 @@ export function verify(input: VerifyInput): VerifyResult {
   if (!key) return { ok: false, reason: "signature mismatch", status: n.status };
   if (key.state === "revoked")
     return { ok: false, reason: `signed with a key @${n.name} revoked on ${key.retiredAt}`, status: n.status, key };
-  return { ok: true, status: n.status, granted: n.status === "granted", key };
+  return { ok: true, status: n.status, granted: n.status === "granted", key, ...(input.extension ? { extensionHeld } : {}) };
 }
 
 export type KeyState = "current" | "earlier" | "revoked";

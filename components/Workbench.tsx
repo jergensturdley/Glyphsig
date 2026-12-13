@@ -7,6 +7,7 @@ import KeyStrip from "@/components/KeyStrip";
 import GrantBar from "@/components/GrantBar";
 import Desk from "@/components/Desk";
 import LinkSigner from "@/components/LinkSigner";
+import ExtensionManager from "@/components/ExtensionManager";
 import SignIn from "@/components/SignIn";
 import SignupGate, { type ClaimDone } from "@/components/SignupGate";
 
@@ -52,6 +53,7 @@ export default function Workbench() {
         <div className="mt-8 grid gap-3">
           <KeyStrip k={k} onSignIn={showSignIn} />
           <GrantBar k={k} cfg={cfg} />
+          <ExtensionManager k={k} />
           <Desk k={k} onNeedKey={onNeedKey} />
           <LinkSigner k={k} />
         </div>

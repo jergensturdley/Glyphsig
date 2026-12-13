@@ -197,3 +197,27 @@ test("browser and server payloads agree (WebCrypto signature verifies on the ser
   assert.equal(await cc.decryptKeyBackup(blob, "correct horse battery"), kp.privateKeyB64);
   await assert.rejects(cc.decryptKeyBackup(blob, "wrong passphrase!"), /Wrong passphrase/);
 });
+
+test("extensions after signup: add, duplicate owner, max, remove", () => {
+  const a = r.reserve({ name: "alice", email: "alice@x.co", extensions: [] });
+  assert.equal(a.ok, true);
+  const aliceKey = (a as { privateKeyB64: string }).privateKeyB64;
+  assert.equal(r.reserve({ name: "bob", email: "bob@x.co", extensions: [] }).ok, true);
+  r.adminVerify("alice");
+  r.adminVerify("bob");
+  assert.deepEqual(r.addExtension("alice", ".Report"), { ok: true, extensions: ["report"] });
+  assert.deepEqual(r.addExtension("alice", "report"), { ok: true, extensions: ["report"] });
+  assert.equal((r.addExtension("bob", "report") as { code: string }).code, "conflict");
+  assert.equal((r.addExtension("bob", "bad--ext") as { code: string }).code, "invalid");
+  for (let i = 0; i < 9; i++) assert.equal(r.addExtension("alice", `e${i}`).ok, true);
+  assert.equal((r.addExtension("alice", "one-more") as { code: string }).code, "conflict");
+  assert.equal((r.removeExtension("bob", "report") as { code: string }).code, "not_found");
+  // A seal made as report.@alice stays valid after she gives report up, flagged.
+  const rec = r.sign({ name: "alice", privateKeyB64: aliceKey, fileContent: "q3", extension: "report" });
+  assert.equal(r.verify({ signer: "alice", fileContent: "q3", signatureB64: rec.signature, extension: "report" }).extensionHeld, true);
+  assert.equal(r.removeExtension("alice", "report").ok, true);
+  const after = r.verify({ signer: "alice", fileContent: "q3", signatureB64: rec.signature, extension: "report" });
+  assert.equal(after.ok, true);
+  assert.equal(after.extensionHeld, false);
+  assert.equal(r.addExtension("bob", "report").ok, true);
+});

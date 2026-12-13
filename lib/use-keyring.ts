@@ -179,6 +179,7 @@ export function useKeyring() {
   return {
     session,
     extensions,
+    setExtensions,
     state,
     privateKey,
     signerName,

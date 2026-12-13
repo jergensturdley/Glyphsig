@@ -25,6 +25,8 @@ type Verified = {
   reason?: string;
   /** Set when an earlier (retired) key made the signature. */
   keyRetiredAt?: string;
+  /** The seal uses an extension the signer has since given up. */
+  extensionGone?: boolean;
 };
 
 type Result =
@@ -139,6 +141,8 @@ export default function Desk({ k, onNeedKey }: { k: Keyring; onNeedKey: () => vo
           status: reg.status,
           reason: r.reason,
           keyRetiredAt: hit?.retiredAt,
+          extensionGone:
+            !!seal.extension && Array.isArray(reg.extensions) && !reg.extensions.includes(seal.extension),
         };
       }
       setResult({ kind: "verified", v });
@@ -472,6 +476,12 @@ function VerifiedView({ v }: { v: Verified }) {
             </>
           )}
         </dl>
+        {v.outcome === "valid" && v.extensionGone && (
+          <p className="mt-3 text-sm text-[var(--sodium)]">
+            {v.seal.signer} signed this as {v.seal.extension}.{v.seal.signer}, an extension they no longer use. The
+            signature is still theirs.
+          </p>
+        )}
         {v.outcome === "valid" && v.status === "held" && (
           <p className="hint mt-3">
             The signature is real. A held name is reserved but its ownership hasn&apos;t been confirmed by the registry yet.

@@ -64,6 +64,14 @@ systemctl daemon-reload
 systemctl enable --now sealpost-backup.timer >/dev/null
 systemctl enable sealpost.service >/dev/null
 
+echo "==> ssh: keys only"
+if [ -s /root/.ssh/authorized_keys ]; then
+  printf "PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\n" > /etc/ssh/sshd_config.d/00-sealpost.conf
+  sshd -t && systemctl reload ssh
+else
+  echo "   skipped: no root authorized_keys, password login left on"
+fi
+
 echo "==> caddy site"
 if [ -n "$ACME_EMAIL" ]; then
   sed -e "s|{DOMAIN}|$DOMAIN|" -e "s|{ACME_EMAIL}|$ACME_EMAIL|" "$HERE/Caddyfile" > /etc/caddy/Caddyfile

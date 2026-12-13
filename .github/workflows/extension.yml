@@ -14,6 +14,8 @@ on:
       - "app/api/links/lookup/**"
       - "scripts/extension.mjs"
       - "test/extension.test.ts"
+      - "package.json"
+      - "package-lock.json"
       - ".github/workflows/extension.yml"
   pull_request:
     paths:
@@ -23,6 +25,8 @@ on:
       - "app/api/links/lookup/**"
       - "scripts/extension.mjs"
       - "test/extension.test.ts"
+      - "package.json"
+      - "package-lock.json"
   workflow_dispatch:
 
 permissions:

@@ -1,7 +1,9 @@
 // Billing: webhook signatures and subscription -> grant state. Run with `npm test`.
-import { test, beforeEach } from "node:test";
+import { test, beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 
@@ -12,6 +14,28 @@ process.env.GLYPHSIG_AUTO_GRANT = "1";
 process.env.GLYPHSIG_STRIPE_SECRET_KEY = "sk_test_x";
 process.env.GLYPHSIG_STRIPE_WEBHOOK_SECRET = "whsec_test";
 process.env.GLYPHSIG_STRIPE_PRICE_ID = "price_x";
+
+// A fake Stripe that records requests and can fail the first N of them.
+type Seen = { method: string; url: string; headers: http.IncomingHttpHeaders; body: URLSearchParams };
+const seen: Seen[] = [];
+let failNext = 0;
+const fake = http.createServer((req, res) => {
+  let raw = "";
+  req.on("data", (c) => (raw += c));
+  req.on("end", () => {
+    seen.push({ method: req.method!, url: req.url!, headers: req.headers, body: new URLSearchParams(raw) });
+    res.setHeader("Content-Type", "application/json");
+    if (failNext > 0) {
+      failNext--;
+      res.statusCode = 500;
+      return res.end(JSON.stringify({ error: { message: "boom" } }));
+    }
+    res.end(JSON.stringify({ url: "https://checkout.stripe.test/s" }));
+  });
+});
+await new Promise<void>((ok) => fake.listen(0, "127.0.0.1", ok));
+process.env.GLYPHSIG_STRIPE_API_BASE = `http://127.0.0.1:${(fake.address() as AddressInfo).port}`;
+after(() => fake.close());
 
 const r = await import("../lib/registry.ts");
 const s = await import("../lib/stripe.ts");
@@ -67,6 +91,46 @@ test("event ids are recorded once", () => {
   r.recordBillingEvent("evt_9", "x");
   r.recordBillingEvent("evt_9", "x");
   assert.equal(r.billingEventSeen("evt_9"), true);
+});
+
+test("checkout: Stripe Tax, address, flexible billing, pinned version", async () => {
+  seen.length = 0;
+  const url = await s.createCheckout({ name: "alice", email: "a@example.com", origin: "https://glyphsig.test" });
+  assert.equal(url, "https://checkout.stripe.test/s");
+  const [req] = seen;
+  assert.equal(req.url, "/v1/checkout/sessions");
+  assert.equal(req.headers["stripe-version"], s.STRIPE_API_VERSION);
+  assert.match(String(req.headers["idempotency-key"]), /^[0-9a-f-]{36}$/);
+  assert.equal(req.body.get("automatic_tax[enabled]"), "true");
+  assert.equal(req.body.get("billing_address_collection"), "auto");
+  assert.equal(req.body.get("subscription_data[billing_mode][type]"), "flexible");
+  assert.equal(req.body.get("customer_email"), "a@example.com");
+  assert.equal(req.body.get("customer_update[address]"), null);
+});
+
+test("checkout for a known customer lets Checkout save the address", async () => {
+  seen.length = 0;
+  await s.createCheckout({ name: "alice", email: "a@example.com", customer: "cus_1", origin: "https://glyphsig.test" });
+  const b = seen[0].body;
+  assert.equal(b.get("customer"), "cus_1");
+  assert.equal(b.get("customer_email"), null);
+  assert.equal(b.get("customer_update[address]"), "auto");
+});
+
+test("5xx is retried with the same idempotency key", async () => {
+  seen.length = 0;
+  failNext = 2;
+  await s.createCheckout({ name: "alice", email: "a@example.com", origin: "https://glyphsig.test" });
+  assert.equal(seen.length, 3);
+  assert.equal(new Set(seen.map((x) => x.headers["idempotency-key"])).size, 1);
+});
+
+test("persistent 5xx gives up with a StripeError", async () => {
+  seen.length = 0;
+  failNext = 5;
+  await assert.rejects(s.createCheckout({ name: "alice", email: "a@example.com", origin: "https://glyphsig.test" }), s.StripeError);
+  assert.equal(seen.length, 3);
+  failNext = 0;
 });
 
 test("period end is read from either API shape", () => {

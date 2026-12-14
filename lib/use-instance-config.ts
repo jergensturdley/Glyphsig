@@ -8,6 +8,7 @@ export interface PublicConfig {
   registration: RegistrationMode;
   autoGrant: boolean;
   billing: { priceLabel: string } | null;
+  crypto: { priceLabel: string } | null;
 }
 
 /** Instance settings from /api/config; null until loaded. */
@@ -18,7 +19,7 @@ export function useInstanceConfig(): PublicConfig | null {
     fetch("/api/config")
       .then((r) => r.json())
       .then((c: PublicConfig) => live && setCfg(c))
-      .catch(() => live && setCfg({ verify: "smtp", registration: "open", autoGrant: false, billing: null }));
+      .catch(() => live && setCfg({ verify: "smtp", registration: "open", autoGrant: false, billing: null, crypto: null }));
     return () => {
       live = false;
     };

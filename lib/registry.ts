@@ -47,7 +47,7 @@ export interface RegistryName {
   emailVerifiedAt?: string;
   publicKey: string; // base64 raw Ed25519 public key (32 bytes)
   keyAddedAt: string;
-  grantSource?: "admin" | "auto" | "billing";
+  grantSource?: "admin" | "auto" | "billing" | "crypto";
   stripeCustomer?: string;
   stripeSubscription?: string;
   paidUntil?: string;
@@ -128,7 +128,8 @@ export function getDb(): Database.Database {
   if (!cols.has("private_key_seed")) db.exec("ALTER TABLE names ADD COLUMN private_key_seed TEXT");
   if (!cols.has("email_verified_at")) db.exec("ALTER TABLE names ADD COLUMN email_verified_at TEXT");
   if (!cols.has("key_backup")) db.exec("ALTER TABLE names ADD COLUMN key_backup TEXT");
-  // grant_source: admin | auto | billing. Only billing grants are revoked by billing events.
+  // grant_source: admin | auto | billing | crypto. Only billing (Stripe) and crypto
+  // (prepaid, expires) grants are ever revoked automatically.
   for (const c of ["grant_source", "stripe_customer", "stripe_subscription", "paid_until"])
     if (!cols.has(c)) db.exec(`ALTER TABLE names ADD COLUMN ${c} TEXT`);
   db.exec(`
@@ -271,6 +272,7 @@ function deleteName(name: string): void {
 }
 
 export function getName(name: string): RegistryName | undefined {
+  expireCryptoGrants();
   return rowToName(
     getDb().prepare("SELECT * FROM names WHERE name = ?").get(name) as Record<string, string> | undefined,
   );
@@ -435,7 +437,7 @@ export interface ReserveOk {
 /** Status a name gets once verified. Billing turns auto-grant off: payment grants. */
 function activeStatus(): HoldStatus {
   const c = getConfig();
-  return c.autoGrant && !c.billing ? "granted" : "held";
+  return c.autoGrant && !c.billing && !c.crypto ? "granted" : "held";
 }
 
 export function reserve(input: ReserveInput): ReserveOk | Fail {
@@ -625,6 +627,55 @@ export function applySubscription(
     return { ok: true, status: "held" };
   }
   return { ok: true, status: getName(name)!.status };
+}
+
+// ---------- crypto (prepaid) ----------
+
+const DAY_MS = 86_400_000;
+let lastCryptoSweep = 0;
+
+/**
+ * Return crypto grants that lapsed more than `graceDays` ago to held.
+ * Runs at most once a minute unless forced (cheap no-op UPDATE otherwise).
+ */
+export function expireCryptoGrants(graceDays = getConfig().crypto?.graceDays ?? 14, force = false): number {
+  const now = Date.now();
+  if (!force && now - lastCryptoSweep < 60_000) return 0;
+  lastCryptoSweep = now;
+  const cutoff = new Date(now - graceDays * DAY_MS).toISOString();
+  return getDb()
+    .prepare(
+      `UPDATE names SET status = 'held', granted_at = NULL, grant_source = NULL
+       WHERE status = 'granted' AND grant_source = 'crypto' AND paid_until IS NOT NULL AND paid_until < ?`,
+    )
+    .run(cutoff).changes;
+}
+
+/**
+ * A settled crypto invoice: grant the name (or extend it) by `periodDays`,
+ * counted from the later of now and the current paid-through date.
+ * Names granted another way (admin, auto, Stripe) are left untouched.
+ */
+export function applyCryptoPayment(
+  name: string,
+  periodDays: number,
+): { ok: true; status: HoldStatus; paidUntil?: string } | Fail {
+  const d = getDb();
+  return d.transaction(() => {
+    const n = getName(name);
+    if (!n) return fail("not_found", "no such name");
+    if (n.status === "pending") return fail("conflict", "email not verified yet");
+    if (n.status === "granted" && n.grantSource !== "crypto")
+      return fail("conflict", `@${name} is already granted (${n.grantSource ?? "unknown"}); refund this payment`);
+    const now = Date.now();
+    const from = n.grantSource === "crypto" && n.paidUntil ? Math.max(now, Date.parse(n.paidUntil)) : now;
+    const until = new Date(from + periodDays * DAY_MS).toISOString();
+    d.prepare(
+      `UPDATE names SET status = 'granted', grant_source = 'crypto', paid_until = ?,
+         granted_at = COALESCE(CASE WHEN status = 'granted' THEN granted_at END, ?) WHERE name = ?`,
+    ).run(until, new Date(now).toISOString(), name);
+    return { ok: true as const, status: "granted" as HoldStatus, paidUntil: until };
+  })();
 }
 
 /** Release a name: it becomes available again and its extensions are freed. */

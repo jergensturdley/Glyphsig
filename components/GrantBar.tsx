@@ -12,9 +12,9 @@ async function go(url: string) {
   window.location.assign(data.url);
 }
 
-/** Held -> granted by payment, and the way back to Stripe to manage it. */
+/** Held -> granted by payment (card via Stripe, or crypto via BTCPay), and the way back to manage it. */
 export default function GrantBar({ k, cfg }: { k: Keyring; cfg: PublicConfig | null }) {
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<null | "card" | "crypto" | "portal">(null);
   const [error, setError] = useState<string | null>(null);
   const [returning, setReturning] = useState<null | "success" | "cancel">(null);
   const polls = useRef(0);
@@ -38,11 +38,22 @@ export default function GrantBar({ k, cfg }: { k: Keyring; cfg: PublicConfig | n
     return () => clearTimeout(t);
   }, [returning, s, k]);
 
-  if (!cfg?.billing || !s || s.status === "pending") return null;
-  const price = cfg.billing.priceLabel;
+  if (!(cfg?.billing || cfg?.crypto) || !s || s.status === "pending") return null;
+
+  const pay = async (via: "card" | "crypto" | "portal") => {
+    setBusy(via);
+    setError(null);
+    try {
+      await go(via === "card" ? "/api/billing/checkout" : via === "crypto" ? "/api/billing/crypto/checkout" : "/api/billing/portal");
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(null);
+    }
+  };
+  const viaCrypto = s.grantSource === "crypto";
 
   if (s.status === "granted") {
-    if (!s.hasBilling && returning !== "success") return null;
+    if (!s.hasBilling && !viaCrypto && returning !== "success") return null;
     return (
       <div className="panel flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
         <IconCheck className="text-[var(--oiii)]" />
@@ -55,26 +66,20 @@ export default function GrantBar({ k, cfg }: { k: Keyring; cfg: PublicConfig | n
               {s.paidUntil && s.grantSource === "billing" && (
                 <span className="text-[var(--ink-2)]"> · renews {new Date(s.paidUntil).toLocaleDateString()}</span>
               )}
+              {s.paidUntil && viaCrypto && (
+                <span className="text-[var(--ink-2)]"> · paid through {new Date(s.paidUntil).toLocaleDateString()}</span>
+              )}
             </>
           )}
         </p>
-        {s.hasBilling && (
-          <button
-            type="button"
-            className="btn btn-ghost"
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              setError(null);
-              try {
-                await go("/api/billing/portal");
-              } catch (e) {
-                setError((e as Error).message);
-                setBusy(false);
-              }
-            }}
-          >
+        {s.hasBilling && !viaCrypto && (
+          <button type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => pay("portal")}>
             Manage billing
+          </button>
+        )}
+        {viaCrypto && cfg.crypto && returning !== "success" && (
+          <button type="button" className="btn btn-ghost" disabled={!!busy} onClick={() => pay("crypto")}>
+            {busy === "crypto" ? "Opening invoice…" : `Add a year · ${cfg.crypto.priceLabel}`}
           </button>
         )}
         {error && <p className="w-full text-[var(--halpha)]">{error}</p>}
@@ -95,23 +100,23 @@ export default function GrantBar({ k, cfg }: { k: Keyring; cfg: PublicConfig | n
           </>
         )}
       </p>
-      {returning !== "success" && (
+      {returning !== "success" && cfg.billing && (
+        <button type="button" className="btn btn-primary" disabled={!!busy} onClick={() => pay("card")}>
+          {busy === "card"
+            ? "Opening checkout…"
+            : cfg.billing.priceLabel
+              ? `Get granted · ${cfg.billing.priceLabel}`
+              : "Get granted"}
+        </button>
+      )}
+      {returning !== "success" && cfg.crypto && (
         <button
           type="button"
-          className="btn btn-primary"
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            setError(null);
-            try {
-              await go("/api/billing/checkout");
-            } catch (e) {
-              setError((e as Error).message);
-              setBusy(false);
-            }
-          }}
+          className={cfg.billing ? "btn btn-ghost" : "btn btn-primary"}
+          disabled={!!busy}
+          onClick={() => pay("crypto")}
         >
-          {busy ? "Opening checkout…" : price ? `Get granted · ${price}` : "Get granted"}
+          {busy === "crypto" ? "Opening invoice…" : `Pay with crypto · ${cfg.crypto.priceLabel}`}
         </button>
       )}
       {returning === "cancel" && <p className="w-full text-[var(--ink-2)]">Checkout cancelled. Nothing was charged.</p>}

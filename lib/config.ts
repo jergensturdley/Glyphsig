@@ -23,6 +23,17 @@
 //   GLYPHSIG_STRIPE_WEBHOOK_SECRET  whsec_... for /api/billing/webhook
 //   GLYPHSIG_STRIPE_PRICE_ID        price_... recurring price for one granted name
 //   GLYPHSIG_PRICE_LABEL            shown in the UI, e.g. "$12/year"
+//
+// Crypto grants via BTCPay Server (all four enable it; prepaid, renewed by paying again):
+//   GLYPHSIG_BTCPAY_URL             https://pay.example.com
+//   GLYPHSIG_BTCPAY_STORE_ID        store id from BTCPay
+//   GLYPHSIG_BTCPAY_API_KEY         Greenfield key with btcpay.store.cancreateinvoice + canviewinvoices
+//   GLYPHSIG_BTCPAY_WEBHOOK_SECRET  secret of the webhook to /api/billing/crypto/webhook
+//   GLYPHSIG_CRYPTO_PRICE           amount per period, default 12.00
+//   GLYPHSIG_CRYPTO_CURRENCY        default USD
+//   GLYPHSIG_CRYPTO_PERIOD_DAYS     days granted per payment, default 365
+//   GLYPHSIG_CRYPTO_GRACE_DAYS      days a lapsed crypto grant stays granted, default 14
+//   GLYPHSIG_CRYPTO_PRICE_LABEL     shown in the UI, default "$<price>/year"
 
 import "./env.ts";
 export type VerifyMode = "smtp" | "console" | "off";
@@ -44,6 +55,22 @@ export interface InstanceConfig {
     priceLabel: string;
     apiBase: string;
   };
+  crypto?: {
+    url: string;
+    storeId: string;
+    apiKey: string;
+    webhookSecret: string;
+    amount: string;
+    currency: string;
+    periodDays: number;
+    graceDays: number;
+    priceLabel: string;
+  };
+}
+
+function int(raw: string | undefined, fallback: number): number {
+  const n = Number.parseInt((raw ?? "").trim(), 10);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
 }
 
 function pick<T extends string>(raw: string | undefined, allowed: readonly T[], fallback: T): T {
@@ -81,6 +108,23 @@ export function getConfig(): InstanceConfig {
             apiBase: env.GLYPHSIG_STRIPE_API_BASE?.trim() || "https://api.stripe.com",
           }
         : undefined,
+    crypto:
+      env.GLYPHSIG_BTCPAY_URL && env.GLYPHSIG_BTCPAY_STORE_ID && env.GLYPHSIG_BTCPAY_API_KEY && env.GLYPHSIG_BTCPAY_WEBHOOK_SECRET
+        ? (() => {
+            const amount = env.GLYPHSIG_CRYPTO_PRICE?.trim() || "12.00";
+            return {
+              url: env.GLYPHSIG_BTCPAY_URL.trim().replace(/\/+$/, ""),
+              storeId: env.GLYPHSIG_BTCPAY_STORE_ID.trim(),
+              apiKey: env.GLYPHSIG_BTCPAY_API_KEY.trim(),
+              webhookSecret: env.GLYPHSIG_BTCPAY_WEBHOOK_SECRET.trim(),
+              amount,
+              currency: env.GLYPHSIG_CRYPTO_CURRENCY?.trim().toUpperCase() || "USD",
+              periodDays: int(env.GLYPHSIG_CRYPTO_PERIOD_DAYS, 365) || 365,
+              graceDays: int(env.GLYPHSIG_CRYPTO_GRACE_DAYS, 14),
+              priceLabel: env.GLYPHSIG_CRYPTO_PRICE_LABEL?.trim() || `$${Number(amount)}/year`,
+            };
+          })()
+        : undefined,
   };
 }
 
@@ -90,8 +134,9 @@ export function publicConfig() {
   return {
     verify: c.verify,
     registration: c.registration,
-    autoGrant: c.autoGrant && !c.billing,
+    autoGrant: c.autoGrant && !c.billing && !c.crypto,
     billing: c.billing ? { priceLabel: c.billing.priceLabel } : null,
+    crypto: c.crypto ? { priceLabel: c.crypto.priceLabel } : null,
   };
 }
 
@@ -100,11 +145,11 @@ export function warnIfInsecure(): void {
   if (warned) return;
   warned = true;
   const c = getConfig();
-  if (c.billing && c.autoGrant) {
-    console.warn("[glyphsig] GLYPHSIG_AUTO_GRANT is ignored while Stripe billing is on: names are granted by payment.");
+  if ((c.billing || c.crypto) && c.autoGrant) {
+    console.warn("[glyphsig] GLYPHSIG_AUTO_GRANT is ignored while payments are on: names are granted by payment.");
   }
-  if (c.billing && !c.publicUrl) {
-    console.warn("[glyphsig] Set GLYPHSIG_PUBLIC_URL so Stripe can send buyers back to this instance.");
+  if ((c.billing || c.crypto) && !c.publicUrl) {
+    console.warn("[glyphsig] Set GLYPHSIG_PUBLIC_URL so payment pages can send buyers back to this instance.");
   }
   if (c.verify === "off") {
     console.warn(

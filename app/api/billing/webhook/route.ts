@@ -25,8 +25,8 @@ function applySub(name: string | undefined, sub: Subscription) {
 
 /**
  * POST /api/billing/webhook - Stripe events. Subscribe the endpoint to:
- * checkout.session.completed, customer.subscription.updated,
- * customer.subscription.deleted.
+ * checkout.session.completed, customer.subscription.created,
+ * customer.subscription.updated, customer.subscription.deleted.
  */
 export async function POST(req: NextRequest) {
   const b = getConfig().billing;
@@ -50,7 +50,9 @@ export async function POST(req: NextRequest) {
       case "customer.subscription.created":
       case "customer.subscription.updated":
       case "customer.subscription.deleted":
-        applySub(undefined, obj as unknown as Subscription);
+        // Events can arrive out of order; act on Stripe's current state,
+        // not on the snapshot inside this (possibly stale) event.
+        applySub(undefined, await getSubscription((obj as unknown as Subscription).id));
         break;
     }
   } catch (e) {

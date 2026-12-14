@@ -13,22 +13,47 @@ function billing() {
   return b;
 }
 
+/**
+ * Pinned so response shapes don't change when the account's default version
+ * is upgraded. Bump deliberately, after checking the changelog.
+ */
+export const STRIPE_API_VERSION = "2026-11-18.endive";
+
+const RETRIES = 2;
+
 async function stripe<T>(method: "GET" | "POST", path: string, params: Params = {}): Promise<T> {
   const b = billing();
   const body = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v !== undefined) body.append(k, String(v));
   const url = method === "GET" && body.size ? `${b.apiBase}${path}?${body}` : `${b.apiBase}${path}`;
-  const res = await fetch(url, {
-    method,
-    headers: {
-      Authorization: `Bearer ${b.secretKey}`,
-      ...(method === "POST" ? { "Content-Type": "application/x-www-form-urlencoded" } : {}),
-    },
-    body: method === "POST" ? body : undefined,
-  });
-  const data = (await res.json().catch(() => ({}))) as T & { error?: { message?: string } };
-  if (!res.ok) throw new StripeError(data.error?.message ?? `Stripe ${res.status}`);
-  return data;
+  // One key per logical request, reused across retries, so a POST that
+  // reached Stripe but lost its response is not performed twice.
+  const idempotencyKey = method === "POST" ? crypto.randomUUID() : undefined;
+  for (let attempt = 0; ; attempt++) {
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        method,
+        headers: {
+          Authorization: `Bearer ${b.secretKey}`,
+          "Stripe-Version": STRIPE_API_VERSION,
+          ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+          ...(method === "POST" ? { "Content-Type": "application/x-www-form-urlencoded" } : {}),
+        },
+        body: method === "POST" ? body : undefined,
+      });
+    } catch (e) {
+      if (attempt < RETRIES) continue;
+      throw new StripeError(`Stripe unreachable: ${(e as Error).message}`);
+    }
+    if ((res.status === 429 || res.status >= 500) && attempt < RETRIES) {
+      await new Promise((r) => setTimeout(r, 250 * 2 ** attempt));
+      continue;
+    }
+    const data = (await res.json().catch(() => ({}))) as T & { error?: { message?: string } };
+    if (!res.ok) throw new StripeError(data.error?.message ?? `Stripe ${res.status}`);
+    return data;
+  }
 }
 
 function baseUrl(fallbackOrigin: string): string {
@@ -52,7 +77,15 @@ export async function createCheckout(opts: {
     "metadata[name]": opts.name,
     "subscription_data[metadata][name]": opts.name,
     "subscription_data[description]": `Granted name @${opts.name}`,
-    ...(opts.customer ? { customer: opts.customer } : { customer_email: opts.email }),
+    "subscription_data[billing_mode][type]": "flexible",
+    // Stripe Tax: the price is tax-inclusive, so the buyer pays the list price
+    // and tax is carved out of it. "auto" asks only for what tax needs
+    // (country, plus ZIP/postal code where required), not a street address.
+    "automatic_tax[enabled]": "true",
+    billing_address_collection: "auto",
+    ...(opts.customer
+      ? { customer: opts.customer, "customer_update[address]": "auto", "customer_update[name]": "auto" }
+      : { customer_email: opts.email }),
     success_url: `${base}/?billing=success`,
     cancel_url: `${base}/?billing=cancel`,
   });

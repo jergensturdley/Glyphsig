@@ -124,6 +124,10 @@ grants. Claiming a name and signing stay free; a held name gets a
   parts tax needs (country, plus ZIP/postal code where required), so set up
   Stripe Tax (head office, registrations, product tax code) before going live.
   Make the price tax-inclusive or tax-exclusive in Stripe.
+- Or set `GLYPHSIG_STRIPE_MANAGED_PAYMENTS=1` to use Stripe Managed Payments:
+  Stripe becomes the merchant of record and handles sales tax/VAT, fraud and
+  buyer support, so you need no tax registrations. The product needs an eligible
+  digital tax code. Checkout then uses a preview API version; other calls don't.
 
 ### Paid grants (crypto, BTCPay Server)
 

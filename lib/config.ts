@@ -23,6 +23,7 @@
 //   GLYPHSIG_STRIPE_WEBHOOK_SECRET  whsec_... for /api/billing/webhook
 //   GLYPHSIG_STRIPE_PRICE_ID        price_... recurring price for one granted name
 //   GLYPHSIG_PRICE_LABEL            shown in the UI, e.g. "$12/year"
+//   GLYPHSIG_STRIPE_MANAGED_PAYMENTS 1 = Stripe is merchant of record (tax, fraud, buyer support)
 //
 // Crypto grants via BTCPay Server (all four enable it; prepaid, renewed by paying again):
 //   GLYPHSIG_BTCPAY_URL             https://pay.example.com
@@ -54,6 +55,7 @@ export interface InstanceConfig {
     priceId: string;
     priceLabel: string;
     apiBase: string;
+    managedPayments: boolean;
   };
   crypto?: {
     url: string;
@@ -106,6 +108,7 @@ export function getConfig(): InstanceConfig {
             priceLabel: env.GLYPHSIG_PRICE_LABEL?.trim() || "",
             // Overridable only so tests can point at a local fake.
             apiBase: env.GLYPHSIG_STRIPE_API_BASE?.trim() || "https://api.stripe.com",
+            managedPayments: flag(env.GLYPHSIG_STRIPE_MANAGED_PAYMENTS),
           }
         : undefined,
     crypto:

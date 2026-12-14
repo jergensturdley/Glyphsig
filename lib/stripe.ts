@@ -19,16 +19,30 @@ function billing() {
  */
 export const STRIPE_API_VERSION = "2026-11-18.endive";
 
+/**
+ * Managed Payments (Stripe as merchant of record: tax, fraud, buyer support)
+ * needs a preview API version on the Checkout call. Only that call uses it;
+ * everything else stays on the pinned GA version.
+ */
+export const MANAGED_PAYMENTS_API_VERSION = "2026-09-30.preview";
+
 const RETRIES = 2;
 
-async function stripe<T>(method: "GET" | "POST", path: string, params: Params = {}): Promise<T> {
+type CallOptions = { idempotencyKey?: string; version?: string };
+
+async function stripe<T>(
+  method: "GET" | "POST",
+  path: string,
+  params: Params = {},
+  opts: CallOptions = {},
+): Promise<T> {
   const b = billing();
   const body = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v !== undefined) body.append(k, String(v));
   const url = method === "GET" && body.size ? `${b.apiBase}${path}?${body}` : `${b.apiBase}${path}`;
-  // One key per logical request, reused across retries, so a POST that
-  // reached Stripe but lost its response is not performed twice.
-  const idempotencyKey = method === "POST" ? crypto.randomUUID() : undefined;
+  // One key per business operation, reused across retries (in-process and
+  // by the caller), so a POST that reached Stripe is never performed twice.
+  const idempotencyKey = method === "POST" ? (opts.idempotencyKey ?? crypto.randomUUID()) : undefined;
   for (let attempt = 0; ; attempt++) {
     let res: Response;
     try {
@@ -36,7 +50,7 @@ async function stripe<T>(method: "GET" | "POST", path: string, params: Params = 
         method,
         headers: {
           Authorization: `Bearer ${b.secretKey}`,
-          "Stripe-Version": STRIPE_API_VERSION,
+          "Stripe-Version": opts.version ?? STRIPE_API_VERSION,
           ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
           ...(method === "POST" ? { "Content-Type": "application/x-www-form-urlencoded" } : {}),
         },
@@ -69,7 +83,7 @@ export async function createCheckout(opts: {
 }): Promise<string> {
   const b = billing();
   const base = baseUrl(opts.origin);
-  const s = await stripe<{ url: string }>("POST", "/v1/checkout/sessions", {
+  const params: Params = {
     mode: "subscription",
     "line_items[0][price]": b.priceId,
     "line_items[0][quantity]": 1,
@@ -78,16 +92,26 @@ export async function createCheckout(opts: {
     "subscription_data[metadata][name]": opts.name,
     "subscription_data[description]": `Granted name @${opts.name}`,
     "subscription_data[billing_mode][type]": "flexible",
-    // Stripe Tax: the price is tax-inclusive, so the buyer pays the list price
-    // and tax is carved out of it. "auto" asks only for what tax needs
-    // (country, plus ZIP/postal code where required), not a street address.
-    "automatic_tax[enabled]": "true",
+    // The price is tax-inclusive: the buyer pays the list price and tax is
+    // carved out of it. With Managed Payments Stripe is the merchant of record
+    // and handles tax itself; otherwise Stripe Tax calculates it. "auto" asks
+    // only for what tax needs (country, plus ZIP where required).
+    ...(b.managedPayments ? { "managed_payments[enabled]": "true" } : { "automatic_tax[enabled]": "true" }),
     billing_address_collection: "auto",
     ...(opts.customer
       ? { customer: opts.customer, "customer_update[address]": "auto", "customer_update[name]": "auto" }
       : { customer_email: opts.email }),
     success_url: `${base}/?billing=success`,
     cancel_url: `${base}/?billing=cancel`,
+  };
+  // Stable per operation: a double click or a retried request within the
+  // window gets the same session back instead of a second one. Hashing the
+  // params means a changed request can never reuse a key with other params.
+  const bucket = Math.floor(Date.now() / 600_000);
+  const digest = crypto.createHash("sha256").update(JSON.stringify(params)).digest("hex").slice(0, 32);
+  const s = await stripe<{ url: string }>("POST", "/v1/checkout/sessions", params, {
+    idempotencyKey: `glyphsig-checkout-${bucket}-${digest}`,
+    version: b.managedPayments ? MANAGED_PAYMENTS_API_VERSION : undefined,
   });
   return s.url;
 }
@@ -106,12 +130,18 @@ export interface Subscription {
   customer: string;
   status: string;
   current_period_end?: number;
-  items?: { data?: { current_period_end?: number }[] };
+  items?: { data?: { current_period_end?: number; price?: { id: string } }[] };
   metadata?: Record<string, string>;
 }
 
 export async function getSubscription(id: string): Promise<Subscription> {
   return stripe<Subscription>("GET", `/v1/subscriptions/${encodeURIComponent(id)}`);
+}
+
+/** True when the subscription is for the configured grant price. */
+export function isGrantSubscription(sub: Subscription): boolean {
+  const priceId = billing().priceId;
+  return !!sub.items?.data?.some((i) => i.price?.id === priceId);
 }
 
 /** Period end moved onto subscription items in newer API versions; read either. */

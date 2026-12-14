@@ -19,6 +19,8 @@ process.env.GLYPHSIG_STRIPE_PRICE_ID = "price_x";
 type Seen = { method: string; url: string; headers: http.IncomingHttpHeaders; body: URLSearchParams };
 const seen: Seen[] = [];
 let failNext = 0;
+// Subscriptions as Stripe currently reports them (GET /v1/subscriptions/:id).
+const subs = new Map<string, Record<string, unknown>>();
 const fake = http.createServer((req, res) => {
   let raw = "";
   req.on("data", (c) => (raw += c));
@@ -30,6 +32,15 @@ const fake = http.createServer((req, res) => {
       res.statusCode = 500;
       return res.end(JSON.stringify({ error: { message: "boom" } }));
     }
+    const m = /^\/v1\/subscriptions\/([^/?]+)/.exec(req.url!);
+    if (req.method === "GET" && m) {
+      const sub = subs.get(decodeURIComponent(m[1]));
+      if (!sub) {
+        res.statusCode = 404;
+        return res.end(JSON.stringify({ error: { message: "no such subscription" } }));
+      }
+      return res.end(JSON.stringify(sub));
+    }
     res.end(JSON.stringify({ url: "https://checkout.stripe.test/s" }));
   });
 });
@@ -39,6 +50,16 @@ after(() => fake.close());
 
 const r = await import("../lib/registry.ts");
 const s = await import("../lib/stripe.ts");
+const ev = await import("../lib/billing-events.ts");
+
+const sub = (id: string, status: string, name?: string, price = "price_x") => ({
+  id,
+  customer: "cus_1",
+  status,
+  metadata: name ? { name } : {},
+  items: { data: [{ current_period_end: 2_000_000_000, price: { id: price } }] },
+});
+const event = (id: string, type: string, object: Record<string, unknown>) => ({ id, type, data: { object } });
 
 beforeEach(() => {
   r.getDb().exec("DELETE FROM names; DELETE FROM extensions; DELETE FROM billing_events;");
@@ -100,7 +121,8 @@ test("checkout: Stripe Tax, address, flexible billing, pinned version", async ()
   const [req] = seen;
   assert.equal(req.url, "/v1/checkout/sessions");
   assert.equal(req.headers["stripe-version"], s.STRIPE_API_VERSION);
-  assert.match(String(req.headers["idempotency-key"]), /^[0-9a-f-]{36}$/);
+  assert.match(String(req.headers["idempotency-key"]), /^glyphsig-checkout-\d+-[0-9a-f]{32}$/);
+  assert.equal(req.body.get("managed_payments[enabled]"), null);
   assert.equal(req.body.get("automatic_tax[enabled]"), "true");
   assert.equal(req.body.get("billing_address_collection"), "auto");
   assert.equal(req.body.get("subscription_data[billing_mode][type]"), "flexible");
@@ -131,6 +153,82 @@ test("persistent 5xx gives up with a StripeError", async () => {
   await assert.rejects(s.createCheckout({ name: "alice", email: "a@example.com", origin: "https://glyphsig.test" }), s.StripeError);
   assert.equal(seen.length, 3);
   failNext = 0;
+});
+
+test("a repeated checkout request reuses the idempotency key; a different one doesn't", async () => {
+  seen.length = 0;
+  const o = { name: "alice", email: "a@example.com", origin: "https://glyphsig.test" };
+  await s.createCheckout(o);
+  await s.createCheckout(o);
+  await s.createCheckout({ ...o, name: "bob" });
+  const keys = seen.map((x) => x.headers["idempotency-key"]);
+  assert.equal(keys[0], keys[1]);
+  assert.notEqual(keys[0], keys[2]);
+});
+
+test("webhook: checkout completed grants; duplicate is a no-op", async () => {
+  reserve("alice");
+  subs.set("sub_a", sub("sub_a", "active", "alice"));
+  const e = event("evt_c1", "checkout.session.completed", { mode: "subscription", subscription: "sub_a", client_reference_id: "alice" });
+  assert.equal((await ev.handleStripeEvent(e)).outcome, "applied");
+  assert.equal(r.getName("alice")!.status, "granted");
+  assert.equal((await ev.handleStripeEvent(e)).outcome, "duplicate");
+});
+
+test("webhook: an older event after a newer one can't undo it (state read from Stripe)", async () => {
+  reserve("alice");
+  subs.set("sub_a", sub("sub_a", "canceled", "alice"));
+  // Newer: deleted. Applied first.
+  await ev.handleStripeEvent(event("evt_new", "customer.subscription.deleted", { id: "sub_a", status: "canceled" }));
+  // Older "active" snapshot arrives late; Stripe still says canceled.
+  await ev.handleStripeEvent(event("evt_old", "customer.subscription.updated", { id: "sub_a", status: "active" }));
+  assert.equal(r.getName("alice")!.status, "held");
+});
+
+test("webhook: event before the name can be matched is retried, then applies", async () => {
+  subs.set("sub_b", sub("sub_b", "active"));
+  const e = event("evt_early", "customer.subscription.created", { id: "sub_b" });
+  await assert.rejects(ev.handleStripeEvent(e), ev.RetryLater);
+  assert.equal(r.billingEventSeen("evt_early"), false);
+  // The checkout event (with the name) lands; then Stripe retries the first one.
+  reserve("bob");
+  await ev.handleStripeEvent(event("evt_co", "checkout.session.completed", { mode: "subscription", subscription: "sub_b", client_reference_id: "bob" }));
+  assert.equal((await ev.handleStripeEvent(e)).outcome, "applied");
+  assert.equal(r.getName("bob")!.status, "granted");
+});
+
+test("webhook: a Stripe outage leaves the event unrecorded for retry", async () => {
+  reserve("alice");
+  subs.set("sub_a", sub("sub_a", "active", "alice"));
+  failNext = 5;
+  await assert.rejects(ev.handleStripeEvent(event("evt_x", "customer.subscription.updated", { id: "sub_a" })));
+  failNext = 0;
+  assert.equal(r.billingEventSeen("evt_x"), false);
+  assert.equal(r.getName("alice")!.status, "held");
+});
+
+test("webhook: subscriptions for other prices are ignored", async () => {
+  reserve("alice");
+  subs.set("sub_o", sub("sub_o", "active", "alice", "price_other"));
+  const res = await ev.handleStripeEvent(event("evt_o", "customer.subscription.created", { id: "sub_o" }));
+  assert.equal(res.outcome, "ignored");
+  assert.equal(r.getName("alice")!.status, "held");
+});
+
+test("webhook: a second subscription can't hijack a name another live one pays for", async () => {
+  reserve("alice");
+  subs.set("sub_a", sub("sub_a", "active", "alice"));
+  subs.set("sub_z", sub("sub_z", "canceled", "alice"));
+  await ev.handleStripeEvent(event("evt_1", "customer.subscription.created", { id: "sub_a" }));
+  const res = await ev.handleStripeEvent(event("evt_2", "customer.subscription.deleted", { id: "sub_z" }));
+  assert.equal(res.outcome, "ignored");
+  assert.equal(r.getName("alice")!.status, "granted");
+});
+
+test("webhook: unrelated event types are recorded and ignored", async () => {
+  const res = await ev.handleStripeEvent(event("evt_i", "invoice.paid", { id: "in_1" }));
+  assert.equal(res.outcome, "ignored");
+  assert.equal(r.billingEventSeen("evt_i"), true);
 });
 
 test("period end is read from either API shape", () => {

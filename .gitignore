@@ -5,6 +5,10 @@ out/
 *.tsbuildinfo
 data/
 
+# local secrets: Next loads .env*.local; deploy env copies hold API keys
+.env*
+*.env
+
 # design review captures
 .impeccable/review/
 

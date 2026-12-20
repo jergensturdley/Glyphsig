@@ -14,3 +14,7 @@ data/
 
 # extension builds (npm run ext:store)
 dist/
+
+# OS and logs
+.DS_Store
+*.log
